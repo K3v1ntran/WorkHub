@@ -1,8 +1,18 @@
 # WorkHub Phase 27 proposal: show or hide each Workspace toolbar button
 
-Status: **proposal, Revision 1 — awaiting review.** Nothing is implemented. Every decision in §7 is open.
-Baseline: `main` = `fc925ae` (Phase 26 merged by fast-forward). Branch: `codex/phase-27-toolbar-button-visibility`.
+Status: **proposal, Revision 2 — awaiting review.** Nothing is implemented. Every decision in §7 (P27-Q1–Q10) is open.
+Baseline: `main` = `fc925ae` (Phase 26 merged by fast-forward); Revision 1 = `5fcf521`. Branch: `codex/phase-27-toolbar-button-visibility`.
 Use the tracked .NET 10 solution; real profiles stay out of scope; no release.
+
+### Revision 1 → Revision 2
+
+| # | Review point | Revision 2 change |
+| --- | --- | --- |
+| 1 | TB-S5 expected A's snapshot to show B's change after **B's** save | TB-S5 now checks three states separately: the file has both keys; `B.Current` has both (B gets the merged snapshot its save wrote); `A.Current` still has only A's own save and does **not** know `checkAll` — only after A re-reads the settings or completes another save does A's snapshot hold both. §3.5 states the same rule. Only pairs changed against the dialog's opened values are sent (unchanged). |
+| 2 | Phase 13A regression plan and the More matrix | New §6.6 lists the `Phase13AUiContractTests` assertions (at `5fcf521`) that change with Q4(a) — the exact `TreeMoreButton` / `TreeToolbar` Visibility bindings and the `ContentMoreButton` / `ContentToolbar` conditions — and the ones that must stay, including the old "whole toolbar off → More with every action" regression. New §3.4.1 matrix (switch on / some hidden / all hidden / switch off) for **both** toolbars; TB-V3 and TG27-C5 rewritten against it; the content toolbar's project-Trash rule kept. Q4 and Q5 stay open. |
+| 3 | Separator expectation | §3.4 rule 2: the content toolbar skips empty groups and shows **exactly one separator between each pair of consecutive visible groups**, never at the start or end. TB-V4 and GT27-4: Check group fully hidden with Item and Trash visible → exactly one separator between Item and Trash; only one group left → no separator. The tree toolbar keeps its current design (no separators). |
+
+Also synchronized: §3.5, §4 risks, §6.3–§6.5. §0 (Phase 26 evidence) is unchanged.
 
 ## 0. Baseline and acceptance status carried over
 
@@ -121,7 +131,9 @@ Below 480 px two Project buttons already fold away (`NarrowerThanFullToolbar`). 
   toolbar leaves a compact More with every action; contextual show/hide; one checkbox per toolbar; icon-only controls named.
 - Also touching `ui.workspace`: `NotesAutoSaveSettingsTests`, `WindowStateSaverTests`, `WindowStateSettingsTests`.
 
-All of these must keep passing unchanged (P27-Q7(a)); §6 lists the new cases.
+All of these must keep passing (P27-Q7(a)). The Settings, dialog and view-model regressions stay unchanged; the Phase 13A
+structural contracts that pin today's exact More / toolbar bindings are updated as listed in §6.6, keeping their intent. §6 lists the
+new cases.
 
 ## 3. Proposed design
 
@@ -171,14 +183,19 @@ and the automation name "Show <button> on the tree toolbar" / "… on the conten
 
 1. **Hiding one button** collapses it (`Visibility=Collapsed`, no gap). The command itself is untouched: menus, More, keys, drag and
    drop and CanExecute behave as today. Accessible names of the remaining buttons do not change.
-2. **Separators** (content toolbar) are shown only between two groups that each still show at least one button; the tree toolbar,
-   which has none today, gets none.
-3. **More (⋯) while buttons are hidden** — P27-Q4(a): the compact More of that toolbar appears at the end of the toolbar as soon as
-   **one** of its buttons is hidden, with the full action menu of that toolbar (tree: `WorkspaceSelectionMenu`; content: the existing
-   content More menu). This matters for **Up one level** and **Open Trash**, which are in no other menu (§2.2).
-4. **All buttons of one group hidden** → the group (and its separator) disappears; nothing else changes.
-5. **All buttons of a toolbar hidden** → shown exactly as if that toolbar were switched off: the toolbar collapses and the compact More
-   (tree: beside search; content: beside the breadcrumb) takes its place. The `show*Toolbar` value is not changed.
+2. **Separators (content toolbar; proposed design):** the four groups of §2.2 (Navigate/create, Item, Check, Trash) are laid out in
+   order, **skipping every group that has no visible button**; **exactly one separator** is drawn between each pair of consecutive
+   visible groups, and **none at the start or end** of the toolbar. With only one visible group there is no separator. Example: Check
+   fully hidden, Item and Trash visible → Item | Trash with exactly one separator between them. The separator's visibility is derived
+   from the groups (for example one computed flag per gap in the view model), not from fixed positions. The **tree toolbar keeps its
+   current design**: no separators.
+3. **More (⋯) while buttons are hidden** — P27-Q4(a): the compact More of that toolbar is visible as soon as **one** of its buttons is
+   hidden, with the full action menu of that toolbar (tree: `WorkspaceSelectionMenu`; content: the existing content More menu). It
+   stays where it is today (tree: beside search; content: after the content toolbar in the header row). This matters for **Up one
+   level** and **Open Trash**, which are in no other menu (§2.2). Full matrix: §3.4.1.
+4. **All buttons of one group hidden** → the group disappears and rule 2 decides the separators; nothing else changes.
+5. **All buttons of a toolbar hidden** → P27-Q5(a): shown exactly as if that toolbar were switched off: the toolbar collapses and the
+   compact More takes its place. The `show*Toolbar` value is not changed.
 6. **Getting buttons back:** Settings → Workspace always lists every button (also when the toolbar is off or empty). In addition,
    P27-Q3(a): the toolbar's right-click menu (and the content More menu) get "Customize buttons…", which opens Settings on the Workspace
    page; P27-Q3(b) would add per-button "Hide this button" / "Show all buttons" quick actions (§3.5 quick save).
@@ -188,6 +205,31 @@ and the automation name "Show <button> on the tree toolbar" / "… on the conten
    button is hidden while focus is on it (possible only with the P27-Q3(b) quick action), focus moves to the next visible control of
    the same toolbar, else to More, else to the tree / content list.
 9. **Phase 26 banners** are not affected; a failed quick save reports in the Workspace banner as today (a persistent error).
+
+#### 3.4.1 Toolbar / More matrix (proposed options Q4(a) + Q5(a); both still pending)
+
+Applies to **the tree toolbar and the content toolbar alike**, assuming the area that holds them is shown (tree: the Workspace tab's
+tree column; content: a Project is selected and its content is shown).
+
+| State | Toolbar | That toolbar's More (⋯) | Saved values |
+| --- | --- | --- | --- |
+| Switch on, no button hidden | every button shown | hidden | unchanged |
+| Switch on, some buttons hidden | only the remaining buttons shown (separators per rule 2, content only) | **shown** | unchanged |
+| Switch on, every button hidden | collapsed | **shown** | the switch stays **on** |
+| Switch off | collapsed | **shown** | per-button values kept (not rewritten) |
+
+Context rules that stay on top of the matrix:
+
+- **Content toolbar while the project Trash is open:** the content toolbar **and** the content More are both hidden in every row of the
+  matrix (today's `IsTrashOpen = False` condition is kept on both).
+- **Content area not shown** (no Project selected, a Folder selected): neither the content toolbar nor its More is shown, as today.
+- **Tree More** keeps its place beside search and opens `WorkspaceSelectionMenu`; the selection strip's More (`SelectionMoreButton`)
+  is always visible and is not part of this matrix.
+- In the view model the matrix becomes four computed flags, `IsTreeToolbarVisible` / `IsTreeMoreVisible` and
+  `IsContentToolbarVisible` / `IsContentMoreVisible` (switch && any visible button, and switch-off || any hidden button), raised when
+  settings change. XAML binds to these flags; the switches themselves keep their names (§6.6).
+- Under Q4(b) the "some buttons hidden" row would keep More hidden; under Q5(b) the "every button hidden" row would also turn the
+  switch off. Both alternatives remain open in §7.
 
 ### 3.5 Saving only what the user changed
 
@@ -203,14 +245,28 @@ and the automation name "Show <button> on the tree toolbar" / "… on the conten
   `ChangesOnlyNotesAutoSave` and the "no change sends nothing" rule must also consider buttons.
 - **Quick action** (only with P27-Q3(b)): `SettingsService.SaveWorkspaceButtonAsync(side, id, show)` = one pair, never replaces an
   unreadable file (`FileUnreadable`, nothing written, error in the banner), shown state = saved state (as `SetToolbarAsync`).
-- After a save, `SettingsService.Changed` refreshes `WorkspacePreferencesViewModel` in this process (marshalled to the UI thread, as
-  today). Another WorkHub process on the same profile keeps showing its own loaded values until it saves or restarts — same as today's
-  toolbar switches; its later save writes only its own changed pairs, so it never undoes ours.
+- **Snapshots after a save** (as `SettingsService.CommitAsync` does today, `SettingsService.cs:180–216`): the saving instance's
+  `Current` becomes the settings **as saved**, i.e. the merged document the store wrote — its own pairs **plus** whatever other
+  processes had saved before (`StaleCurrent_AfterAnotherProcessSaves_…` already proves this for Repository). `SettingsService.Changed`
+  then refreshes `WorkspacePreferencesViewModel` in that process (marshalled to the UI thread).
+- **Another process is not told.** Its `Current` stays the snapshot of its own last load or save, so it does not show a change made
+  elsewhere until it re-reads the settings (restart → `LoadOrCreate` + `Initialize`) or completes its next save, which returns the
+  merged snapshot. That later save still sends only its own changed pairs, so it never undoes the other process's pairs. Same as
+  today's toolbar switches. Example (TB-S5): A hides `rename`; B, loaded before that, hides `checkAll` → the file has both, `B.Current`
+  has both, `A.Current` has only `rename` until A re-reads or saves again.
+- **The dialog sends only what the user changed** against the values the dialog **opened** with, never against `Current` at save time.
 
 ## 4. Risks
 
 - **Lost writes between windows/processes:** mitigated by per-pair edits on the re-read document under the lock (§3.5), covered by
   TB-S5–S8. The dialog must diff against its **opened** values, not against `Current` at save time.
+- **Stale snapshot read as "lost":** another process's `Current` does not show our change until it re-reads or saves (§3.5). Tests must
+  not expect it to (TB-S5 checks the file, the saver's snapshot and the other snapshot separately).
+- **Phase 13A structural contracts:** Q4(a) changes the exact Visibility bindings / conditions those contracts pin (§6.6). Risk of
+  either weakening the old "toolbar off → More with every action" regression or leaving the contracts red; §6.6 says which assertions
+  change and which stay.
+- **Separators:** a fixed separator between fixed positions would leave a double separator or a leading/trailing one when a group
+  empties; rule 2 (§3.4) derives each separator from the visible groups (TB-V4, GT27-4).
 - **A command with no other entry point:** Up one level and Open Trash are not in the list menu; mitigated by §3.4 rule 3 (More as soon
   as one button is hidden) or, alternatively, by P27-Q8.
 - **Old profiles:** must open unchanged (§3.2); TB-M1–M4.
@@ -243,8 +299,15 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
 - **TB-S2** show it again: `true` written; nothing else changes.
 - **TB-S3** case-insensitive read (`"CheckAll": false`) and the write updates that member instead of adding a second one.
 - **TB-S4** an unknown id in an edit is refused before the lock; nothing written.
-- **TB-S5** two instances: A hides `rename`, B (stale `Current`) hides `checkAll` → both false on disk; A's `Current` after B's next
-  save shows both.
+- **TB-S5** two instances loaded from the same file. A hides `rename` and saves. Then B, whose `Current` is still the snapshot from
+  before A's save, hides `checkAll` and saves. Three states are checked **separately**:
+  1. **File:** a fresh load of `settings.json` has `treeButtons.rename = false` **and** `contentButtons.checkAll = false`.
+  2. **`B.Current`:** has both (B's save returned the merged snapshot it wrote, §3.5).
+  3. **`A.Current`:** still reflects only A's own save — `rename = false` and `checkAll` shown (A has not seen B's save). Then A
+     either re-reads the settings (new `LoadOrCreate` + `Initialize`) **or** completes another save (for example hiding `newNote`);
+     after that, A's snapshot has `rename = false` **and** `checkAll = false` (and `newNote = false` in the second variant). Both
+     variants are run.
+  B's save sent only `checkAll`; A's second save sent only `newNote` (only changed pairs are sent).
 - **TB-S6** interleaved: A's dialog opens, B hides `newNote` and saves, A changes only `moveTo` and saves → `newNote` stays hidden.
 - **TB-S7** A's dialog opens with `open` hidden, B shows it, A saves an unrelated change → `open` stays shown (unchanged pair not sent).
 - **TB-S8** B saves Repository / autosave / window state between A's open and save → A's button save keeps them.
@@ -265,8 +328,22 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
 
 - **TB-V1** each button's visibility = switch && own key, for both sides (theory over ids).
 - **TB-V2** hiding any button keeps its command executable from the menu / More / key path.
-- **TB-V3** one hidden → that toolbar's More visible (P27-Q4(a)); none hidden → More hidden; all hidden → toolbar collapsed + More.
-- **TB-V4** separators: shown only between two non-empty groups.
+- **TB-V3** the §3.4.1 matrix, as a theory over **both** toolbars (tree, content) × the four states, with the area shown:
+  | State | `Is<T>ToolbarVisible` | `Is<T>MoreVisible` | Saved values after the check |
+  | --- | --- | --- | --- |
+  | switch on, none hidden | true (all buttons visible) | false | unchanged |
+  | switch on, some hidden (one; and all but one) | true (only the others visible) | true | unchanged |
+  | switch on, all hidden | false | true | switch still `true` |
+  | switch off (with and without per-button keys) | false | true | per-button keys unchanged |
+  Plus the content context rules: with the project Trash open, content toolbar **and** content More are hidden in all four states;
+  with no Project selected neither is shown. Every row also asserts that each command of that toolbar stays executable (TB-V2).
+- **TB-V4** content-toolbar separators (rule 2, §3.4), asserted as the ordered list of visible groups and separators:
+  - none hidden → `Navigate/create | Item | Check | Trash` (three separators);
+  - **Check fully hidden, Item and Trash visible** → `… Item | Trash`: **exactly one** separator between Item and Trash, none doubled;
+  - Navigate/create fully hidden → no separator before Item (none at the start);
+  - Trash hidden → no separator after Check (none at the end);
+  - **only one group visible** (for example only Item) → **no separator**;
+  - tree toolbar → never any separator.
 - **TB-V5** `SettingsService.Changed` from another thread updates visibility on the UI context.
 - **TB-V6** preferences loaded after the view model was created are applied (as the existing start-up case).
 
@@ -278,7 +355,12 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
 - **TG27-C3** the Settings page has one named checkbox per catalogue id plus "Show all buttons" per toolbar.
 - **TG27-C4** the store writes `treeButtons` / `contentButtons` only from `SettingsEdit.Buttons`; nothing in Phase 27 calls the full
   `Save(AppSettings)`.
-- **TG27-C5** the existing Phase 13A contracts still hold (three switches, compact More, one checkbox per toolbar).
+- **TG27-C5** the §3.4.1 matrix in XAML, for both toolbars: `TreeToolbar` binds its Visibility to `IsTreeToolbarVisible` and
+  `TreeMoreButton` to `IsTreeMoreVisible`; `ContentToolbar` and `ContentMoreButton` keep their `IsTrashOpen = False` condition and add
+  `IsContentToolbarVisible = True` / `IsContentMoreVisible = True` respectively; no other element (search, tree, LIBRARY, breadcrumb,
+  facts, Info, `SelectionMoreButton`) binds to any of these flags; each content separator binds to a per-gap flag (rule 2). Together
+  with the updated Phase 13A contracts of §6.6, which keep the three switches, the compact More with every action, and one
+  checkbox per toolbar.
 
 ### 6.5 GUI (Windows, local; test profile only, isolated launcher, `--data-root`; real input; state read via UIA)
 
@@ -286,7 +368,11 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
 - **GT27-2** copy of an old-style profile with `showTreeToolbar=false`: tree toolbar hidden, More present; turning it on shows all buttons.
 - **GT27-3** hide Rename and Archive folder (tree) and Check all, Stop checking (content) in Settings, Save: those buttons gone, others
   in place; the content Check group keeps Check; F2 still renames; the More menus contain the hidden actions.
-- **GT27-4** hide every Check-group button: the group and its separator disappear.
+- **GT27-4** hide every Check-group button (Check link, Check all links, Stop checking), Item and Trash groups still visible: read the
+  content toolbar's children via UIA in order — Item buttons, then **exactly one** separator, then Open Trash; no separator at either
+  end. Then hide every button except the Item group: **no separator** at all. (Today's separators are `Border` elements, which have no
+  UIA peer; the implementation either uses WPF `Separator` controls, exposed as `ControlType.Separator`, or this case reads the gaps
+  from a `PrintWindow` image of the WorkHub window only — never a screen-region capture.)
 - **GT27-5** hide every tree button: tree toolbar collapses, More beside search; Settings still lists them; "Show all buttons" + Save
   restores them.
 - **GT27-6** hide Up one level and Open Trash: both reachable from the content More; Backspace still goes up.
@@ -295,6 +381,30 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
   button and saves; the file keeps both; window A after restart shows both.
 - **GT27-9** with Repository settings edited by window B after A's Settings dialog opened: A's button-only save keeps B's Repository.
 - **GT27-10** (P27-Q3) "Customize buttons…" opens Settings → Workspace; with P27-Q3(b), right-click → Hide this button hides only it.
+
+### 6.6 Phase 13A contract regression plan (`tests/WorkHub.Tests/Architecture/Phase13AUiContractTests.cs` at `5fcf521`)
+
+These tests read `MainWindow.xaml` / `SettingsWindow.xaml` as XML. With Q4(a) + Q5(a) some pin today's exact bindings and must be
+**updated** in the implementation commit; the rest must pass **unchanged**. No assertion is deleted without a replacement that keeps
+its intent.
+
+| Test | Assertion today | Phase 27 (Q4(a) + Q5(a)) |
+| --- | --- | --- |
+| `ThreeToolbars_EachFollowOnlyTheirOwnPreference_AndNothingElseIsHidden` | `TreeToolbar` Visibility is exactly `{Binding ShowTreeToolbar, Converter={StaticResource BoolToVisibility}}` | **Changes** to `{Binding IsTreeToolbarVisible, …BoolToVisibility}`. |
+| same | `ContentToolbar` has the condition `{Binding DataContext.ShowContentToolbar, ElementName=WorkspaceTree}` | **Changes** to `DataContext.IsContentToolbarVisible` = `True`; the `IsTrashOpen = False` condition must still be present. |
+| same | no toolbar references another toolbar's switch; search, tree, LIBRARY, breadcrumb, facts, Info, `SelectionMoreButton` follow no switch | **Kept**, extended to the four new flags (a tree flag never appears in the content toolbar and vice versa; the always-visible elements reference none). |
+| `HiddenTreeOrContentToolbar_LeavesACompactMore_WithEveryActionOfThatToolbar` | `TreeMoreButton` Visibility is exactly `{Binding ShowTreeToolbar, Converter={StaticResource InverseBoolToVisibility}}` | **Changes** to `{Binding IsTreeMoreVisible, …BoolToVisibility}` (More is no longer "the inverse of the switch": it is also shown when some or all buttons are hidden). |
+| same | `ContentMoreButton` has the condition `ShowContentToolbar = False` | **Changes** to `IsContentMoreVisible = True`; its `IsTrashOpen = False` condition is **kept**. |
+| same | `TreeMoreButton` opens `WorkspaceSelectionMenu`, which contains every `TreeToolbar` command; the content More menu contains every `ContentToolbar` command; `ContentMoreButton` is outside `ContentToolbar`; both have automation names | **Kept unchanged.** This is the regression for the old behaviour: with the whole toolbar off, More is visible and reaches every command. TB-V3 row "switch off" and TG27-C2 assert it at runtime. |
+| `BreadcrumbAndContentActions_ShareOneWrappingRow_AndEveryActionStaysAccessible` | `ContentToolbar.Elements(Button)` (direct children) are exactly the 14 named buttons, each with a tooltip | **Kept** if the buttons stay direct children (separators get per-gap visibility flags only). If the implementation wraps groups in panels, the assertion moves to `Descendants(Button)` with the same ordered list — no other change. |
+| `OnlyTheActionGroupIsHideable_MoreAndInfoAlwaysStay` | selection toolbars bind `ShowSelectionToolbar`; `SelectionMoreButton` and Info outside them and follow no switch | **Kept unchanged** (selection strip out of scope unless Q1(b)). |
+| `ContextualShowAndHide_AffectOnlyTheToolbarOfThatMenu` | every menu header containing "toolbar" maps to the Show/Hide command of that toolbar (parsed from the header) | **Kept unchanged.** The new "Customize buttons…" item (Q3(a)) must not contain the word "toolbar", or this parser would treat it as a switch; Q3(b) items likewise ("Hide this button", "Show all buttons"). |
+| `SettingsWorkspacePage_HasOneClearlyNamedCheckboxPerToolbar` | three named switch checkboxes bound to `Show*Toolbar` | **Kept unchanged**; TG27-C3 adds the per-button checkboxes. |
+| icon / naming / shortcut contracts (`IconOnlyControls_…`, `EachCommand_UsesOneIcon_…`, `NewShortcuts_DoNotCollide…`) | | **Kept unchanged**; no new key or icon in this phase. |
+
+If Q4(b) is chosen instead, the two More rows keep "More only when the toolbar is collapsed" (switch off **or** all hidden), and the
+`TreeMoreButton` binding still changes from the inverse of the switch to `IsTreeMoreVisible`. If Q5(b) is chosen, the "all hidden"
+case writes the switch, and TB-V3's "switch still `true`" row changes accordingly.
 
 ## 7. Open decisions (all pending review)
 
