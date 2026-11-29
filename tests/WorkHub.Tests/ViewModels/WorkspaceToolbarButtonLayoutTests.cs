@@ -220,20 +220,51 @@ public sealed class WorkspaceToolbarButtonLayoutTests : IDisposable
     [Fact]
     public async Task TB_V5_ASaveRefreshesTheFlags_AndRaisesTheirNotifications()
     {
+        // The area lives on a UI-like context (as in the main window); the three notifications are awaited there with a timeout,
+        // because the preferences view model delivers its change on the context it was created on.
         var settings = Settings();
-        var area = await Area(settings);
-        var notified = new List<string?>();
-        area.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
-        var indexerRaised = 0;
-        area.ContentButtonVisible.PropertyChanged += (_, e) => indexerRaised += e.PropertyName == ToolbarFlags.IndexerName ? 1 : 0;
+        var context = new SingleThreadContext();
+        var moreNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var toolbarNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var indexerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        WorkspaceAreaViewModel? area = null;
+        try
+        {
+            await context.RunAsync(async () =>
+            {
+                area = await Area(settings); // created on the context: its preferences capture it
+                area.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(WorkspaceAreaViewModel.IsContentMoreVisible))
+                        moreNotified.TrySetResult(context.IsCurrentThread);
+                    if (e.PropertyName == nameof(WorkspaceAreaViewModel.IsContentToolbarVisible))
+                        toolbarNotified.TrySetResult(context.IsCurrentThread);
+                };
+                area.ContentButtonVisible.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == ToolbarFlags.IndexerName)
+                        indexerNotified.TrySetResult(context.IsCurrentThread);
+                };
 
-        await Hide(settings, WorkspaceToolbar.Content, ["openTrash"]);
+                await Hide(settings, WorkspaceToolbar.Content, ["openTrash"]); // the save, started on the context
+            }, TimeSpan.FromSeconds(20));
 
-        Assert.False(area.ContentButtonVisible["openTrash"]);
-        Assert.True(area.IsContentMoreVisible);
-        Assert.Contains(nameof(WorkspaceAreaViewModel.IsContentMoreVisible), notified);
-        Assert.Contains(nameof(WorkspaceAreaViewModel.IsContentToolbarVisible), notified);
-        Assert.True(indexerRaised > 0);
+            var onContext = await Task.WhenAll(moreNotified.Task, toolbarNotified.Task, indexerNotified.Task).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal([true, true, true], onContext); // all three arrived, each on the area's context
+
+            var (buttonShown, moreVisible) = (true, false);
+            await context.RunAsync(() =>
+            {
+                (buttonShown, moreVisible) = (area!.ContentButtonVisible["openTrash"], area.IsContentMoreVisible);
+                return Task.CompletedTask;
+            }, TimeSpan.FromSeconds(10));
+            Assert.False(buttonShown);
+            Assert.True(moreVisible);
+        }
+        finally
+        {
+            Assert.True(context.Stop(TimeSpan.FromSeconds(5)));
+        }
     }
 
     [Fact]
