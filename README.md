@@ -101,24 +101,49 @@ creating, renaming or moving a folder or project never creates, moves, renames o
   manager, location, status, dates and Description, plus Edit…. For a folder it shows the location and what is
   directly inside. It follows the selection, and closes with ✕, **Esc**, when nothing is selected, or when Trash or
   Archived opens. On narrow windows it opens over the content.
-- **Toolbars.** Settings → Workspace has one checkbox per toolbar, all on by default, each saved on its own:
+- **Toolbars.** Settings → Workspace has one switch per toolbar, all on by default, each saved on its own:
   - **Show the tree toolbar**: New Folder, New Project, Rename, Move, Archive and Trash (for a project and for a folder)
-    and Remove above the tree. When it is hidden, a compact **More (⋯)** beside the search box opens the tree's menu.
+    and Remove above the tree.
   - **Show the selection toolbar**: Edit, Move, Archive and Trash in the strip. Info and More stay.
-  - **Show the content toolbar**: the content actions beside the breadcrumb. When it is hidden, a compact **More (⋯)**
-    holds every content action, including Up one level and the project's Trash.
+  - **Show the content toolbar**: the content actions beside the breadcrumb.
 
   Hiding one toolbar never hides the others, search, the breadcrumb, the status and dates, Info, LIBRARY, the
   right-click menus or the keys. A right-click on the tree toolbar, the strip or the content header shows or hides
   only that toolbar, and Settings can always show a hidden one again. The choices are stored as
   `ui.workspace.showTreeToolbar`, `showSelectionToolbar` and `showContentToolbar` in `settings.json` (a missing value
   means shown) and are used by other open WorkHub windows after they restart.
+- **Buttons of a toolbar** (Phase 27). Under the tree toolbar's and the content toolbar's switch, **Buttons** lists every button
+  of that toolbar with its icon, in groups (tree: Create, Edit, Project lifecycle, Folder lifecycle; content: Navigate and
+  create, Item, Check, Trash). Untick a button to hide only that button; **Show all buttons** ticks them all again. The
+  choices are saved with **Save**, together with the rest of the dialog. A hidden button's command stays in the right-click
+  menus, in More (⋯) and on its keys; it is only taken off the toolbar. A separator is drawn only between groups that both still
+  show a button.
+  - **More (⋯) of the tree:** while the tree toolbar is shown and at least one of its buttons is hidden, More sits at the end of
+    the tree toolbar; while the tree toolbar is switched off, a compact More sits beside the search box instead. Both open the
+    tree's menu.
+  - **More (⋯) of the content:** shown after the content toolbar while the content toolbar is switched off or any of its buttons is
+    hidden; it holds every content action, including Up one level and the project's Trash. The content toolbar and its More are
+    hidden while the project's Trash is open.
+  - **Customize buttons…** in the right-click menu of the toolbars (and in the content More) opens Settings on the Workspace page.
+  - The choices are stored as `ui.workspace.treeButtons` and `ui.workspace.contentButtons` in `settings.json`: one `true` /
+    `false` per button id. A missing button means shown, ids are read ignoring case, and ids this version does not know are kept.
+    Only the buttons you changed are written. An earlier WorkHub (verified with the Phase 26 build) opens such a file, keeps both
+    lists exactly as they are when it saves its own settings, and this version then shows every button choice again.
 - **LIBRARY** (bottom of the left column): **Archived** (**Ctrl+Shift+A**) and **Trash** (**Ctrl+Shift+T**), each with
   the number of folders and projects it lists. It stays visible however long the tree is.
 - **Icons.** Folders, projects, links, notes and every action use one graphical icon each, the same in the tree, the
   lists, the toolbars and the menus. They are original WorkHub artwork: vector drawings in
   `src/WorkHub.App/Resources/Icons.xaml`, as is the WorkHub logo in `Resources/Logo.xaml`. No third-party icon set, icon
   font or system icon is used, so no third-party licence notice applies.
+- **Messages that hide by themselves** (Phase 26). A few successful results, which carry no action, hide about **5 seconds**
+  after they appear: a move by drag and drop, "Removed the empty folder …", the result of a successful **Undo** (restored project
+  or folder), and "Restored to …" in a project's content. The 5 seconds wait while the pointer is over the message or keyboard
+  focus is inside it (for example on its Dismiss button), and start again in full once both have left. While the Workspace tab
+  (or, for a content message, that project) is not shown, the message stays; it gets a fresh 5 seconds when shown again. Every other message stays until you dismiss it or
+  another message replaces it: errors and refusals, a partial result (for example a drop whose tree could not be updated),
+  notices that tell you where to find something, and any message with **Undo** or **Details** (Undo stays available as long as
+  before). ✕ (Dismiss) still closes any message at once. Messages in the Repository and Owner areas, in the Trash and Archived
+  panels and in dialogs are unchanged.
 - **Status details.** The window header shows only the WorkHub mark, plus problems and the test-data-root indicator.
   The database schema version and today's backup are shown in **Settings → Backups** and in the mark's tooltip.
 
@@ -398,7 +423,8 @@ confirmation.
   across projects.
 
 Not available yet: permanent delete of projects or folders of the Workspace, tags on folders or content, rich text,
-drag-and-drop and manual ordering (including of Favorites).
+drag and drop of a project's content (folders, links and notes; projects and folders of the Workspace tree can be dragged, see
+Workspace above) and manual ordering (including of Favorites).
 
 ### Workspace search
 
