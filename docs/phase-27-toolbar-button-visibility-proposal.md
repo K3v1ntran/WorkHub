@@ -1,0 +1,324 @@
+# WorkHub Phase 27 proposal: show or hide each Workspace toolbar button
+
+Status: **proposal, Revision 1 — awaiting review.** Nothing is implemented. Every decision in §7 is open.
+Baseline: `main` = `fc925ae` (Phase 26 merged by fast-forward). Branch: `codex/phase-27-toolbar-button-visibility`.
+Use the tracked .NET 10 solution; real profiles stay out of scope; no release.
+
+## 0. Baseline and acceptance status carried over
+
+Phase 26 source milestone closed at `fc925ae167c429276391feff98b954699049eb92` (fast-forward of
+`codex/phase-26-notification-auto-dismiss` onto `0f42125`; commits `91d8380`, `ed6cb2c`, `0b70485`, `7691a3c`, `acd48b0`, `fc925ae`).
+
+| Evidence | SHA | Result |
+| --- | --- | --- |
+| Phase 26 target group + Phase 25 contracts (`BannerAutoDismissTests`, `ContentBannerAutoDismissTests`, `Phase26ContractTests`, `Phase25ContractTests`) | `acd48b0` | 44/44 passed in Debug and in Release |
+| Full suite, Debug and Release | `acd48b0` | each 2,825 passed / 23 failed / 6 skipped. All 23 failures, B16 included, were confirmed on the baseline `9ddbafc`. **The full suite still fails.** O2 did not occur in the Phase 26 runs; its cause (Phase 25 Release run) is still unknown. |
+| GUI GT26-1–6, GT26-8, GT26-9, GT26-11, GT26-12, GT26-10 (Repository part), GT26-6b (focus set via UIA) | `acd48b0` (Release) | PASS |
+| GUI GT26-7, GT26-6b with the real Tab key, GT26-10 (Owner part) | `fc925ae` (Release) | PASS. GT26-7 counts only the valid run: WorkHub kept the foreground, the script did not change focus, the banner was still shown on returning to Workspace and was recorded hidden at **+5.00 s** after the return. GT26-7 had failed at `acd48b0` (focus landed on Dismiss). |
+
+- The `fc925ae` Release build was built and used for the three GUI cases above (`WorkHub.exe` SHA-256 `5FAAEA90…4275`,
+  `WorkHub.dll` `F07CFF52…85BF`). **No automated suite was re-run on `fc925ae`** (that commit changes view code-behind only).
+- Evidence (local Windows, test profile `C:\WorkHubTest11\roots\p26-gui-acd48b0`): `C:\WorkHubTest11\evidence\p26-verify-acd48b0\`
+  and `C:\WorkHubTest11\evidence\p26-verify-fc925ae\` (GT26-7 rerun: `REPORT-GT26-7-rerun.md`). Only summaries are copied here.
+- Phase 15–23, D10 (the Settings toolbar fix) and P3 remain tracked separately; nothing is closed by the Phase 26 merge. (To avoid
+  confusion with that D10, the Phase 27 decisions in §7 are named **P27-Q1…**.)
+
+## 1. The request and the earlier questions
+
+**R4 (Phase 25 §1):** let the user show or hide **each button** of the left and right Workspace toolbars.
+Phase 25 §5 left two questions for this phase:
+
+- **D10** which toolbars: "left" = the tree toolbar, "right" = the content toolbar; the selection strip too? → P27-Q1.
+- **D11** keys `ui.workspace.treeButtons.<id>` / `contentButtons.<id>`, missing = shown so old files keep today's layout; the
+  existing `show*Toolbar` switches stay and win when off; saves through `SettingsEdit` with per-key members so Repository and other
+  windows' changes are kept → §3, P27-Q6, P27-Q7.
+
+## 2. What the code does today (at `fc925ae`)
+
+### 2.1 Settings model and save path
+
+- `WorkspaceUiSettings` has three whole-toolbar switches, `ShowTreeToolbar` / `ShowSelectionToolbar` / `ShowContentToolbar`,
+  missing = shown (`src/WorkHub.Core/Settings/AppSettings.cs:236–254`), JSON `ui.workspace.showTreeToolbar` etc. (camelCase,
+  case-insensitive; `JsonSettingsStore.cs:23–32`). `AppSettings.Clone` copies them (`AppSettings.cs:73–78`).
+- Settings → Workspace has one checkbox per toolbar plus "Save notes automatically" (`src/WorkHub.App/Views/SettingsWindow.xaml:229–252`).
+  The page text promises that a hidden toolbar's actions stay in More (⋯), the right-click menus and the keys.
+- Each toolbar's right-click menu shows/hides only that toolbar: `WorkspacePreferencesViewModel` (`SetToolbarAsync` →
+  `SettingsService.SaveWorkspaceToolbarAsync`, `SettingsService.cs:131–132`). The visible state is always the **saved** value; a failed
+  save is reported in the Workspace banner and changes nothing.
+- One save = one `SettingsEdit` (`src/WorkHub.Core/Settings/ISettingsStore.cs`): `Repository`, `Toolbars` (`WorkspaceToolbarChanges`,
+  a null member is not written), `Ui` (window placement), `NotesAutoSave`, `AllowReplacingUnreadableFile`.
+- `JsonSettingsStore.UpdateCore` (`JsonSettingsStore.cs:137–228`): takes the cross-process lock, **re-reads the file as it is now**,
+  writes only the named members (`showTreeToolbar` etc. at `:161–170`; `ui.notes.autosave` at `:184–188`; Repository by deep merge
+  that keeps unknown members, `:159–160`, `MergeInto :322–331`), keeps a newer `settingsVersion`, deserializes the merged document
+  as the saved snapshot, and replaces the file atomically. An unreadable file is replaced only by the explicit dialog save (a copy is
+  kept); quick saves return `FileUnreadable` and write nothing.
+- The dialog (`SettingsViewModel`) remembers the values it opened with and sends only what the user changed: `ChangedToolbars`
+  (`SettingsViewModel.cs:190–195`), `ChangedNotesAutoSave` (`:212`). Without a Repository edit it saves through
+  `SaveUiPreferencesAsync` (no Repository sent, `:334–343`); with one, `SaveRepositoryAsync` validates first and writes Repository,
+  toolbars and autosave in one commit.
+
+### 2.2 The two toolbars (and the strip)
+
+**Left = tree toolbar** (`MainWindow.xaml:865–917`, `WrapPanel x:Name="TreeToolbar"`). Every button is always present; commands
+disable themselves when they do not apply. Today they have no separators. Proposed groups (for §4.3):
+
+| Id | Button (automation name) | Group / context | Other access today |
+| --- | --- | --- | --- |
+| `newFolder` | New Folder ("Folder") | Create — always | tree right-click / More (⋯) menu |
+| `newProject` | New Project ("Project") | Create — always | menu |
+| `rename` | Rename | Edit — Folder or Project selected | menu, **F2** |
+| `moveTo` | Move to | Edit — Folder or Project selected | menu, drag and drop (Phase 25) |
+| `archiveProject` | Archive project | Project lifecycle — Project selected | menu (no key, A13) |
+| `trashProject` | Move project to Trash | Project lifecycle — Project selected | menu, **Del** |
+| `archiveFolder` | Archive folder | Folder lifecycle — Folder selected | menu |
+| `trashFolder` | Move folder to Trash | Folder lifecycle — non-empty Folder selected | menu, **Del** |
+| `removeFolder` | Remove empty folder | Folder lifecycle — empty Folder selected | menu, **Del** |
+
+Every tree command is in `WorkspaceSelectionMenu` (`MainWindow.xaml:80–101`), which is the tree's right-click menu (also on empty
+space), the strip's More (⋯) and the tree More (⋯) shown when the tree toolbar is hidden (`:967–973`).
+
+**Right = content toolbar** (`MainWindow.xaml:1559–1624`, `WrapPanel x:Name="ContentToolbar"`, beside the breadcrumb; hidden while the
+project Trash is open). Separators already split it into four groups:
+
+| Id | Button (automation name) | Group / context | Other access today |
+| --- | --- | --- | --- |
+| `up` | Up one level | Navigate/create — inside a content folder | **Backspace**, breadcrumb; content More only (**not** in the list menu) |
+| `newFolder` | New content folder | Navigate/create | list menu, content More |
+| `newLink` | New link | Navigate/create | list menu, content More |
+| `newNote` | New note | Navigate/create | list menu, content More |
+| `open` | Open | Item — an item selected | list menu, **Enter**, double-click |
+| `edit` | Edit content item | Item | list menu, **F2** |
+| `move` | Move content item | Item | list menu |
+| `copyToProject` | Copy to another project | Item | list menu |
+| `moveToProject` | Move to another project | Item | list menu |
+| `moveToTrash` | Move to Trash | Item | list menu, **Del** |
+| `check` | Check link | Check — a link selected | list menu |
+| `checkAll` | Check all links | Check | list menu |
+| `stopChecking` | Stop checking | Check — while checking | list menu |
+| `openTrash` | Open Trash ("Trash (n)") | Trash | content More only (**not** in the list menu) |
+
+(Phase 25 §1 listed 13 content buttons; the Trash button was missing from that list.) The content More (⋯) (`:1626–1668`) appears only
+when the whole content toolbar is hidden and holds every content action plus "Show content toolbar". Content keys are in
+`ContentList_PreviewKeyDown` (`MainWindow.xaml.cs:615–625`).
+
+**Selection strip** (`MainWindow.xaml:1407–1487`): Project actions Edit Project, Move project, Archive project (details), Move project to
+Trash (details); Folder actions Rename folder, Move folder, Archive folder (details), Move folder to Trash (details), Remove folder.
+Below 480 px two Project buttons already fold away (`NarrowerThanFullToolbar`). Info and More (⋯) always stay. In scope only if P27-Q1(b).
+
+### 2.3 Existing regressions for the Settings toolbar
+
+- `tests/WorkHub.Tests/Settings/WorkspaceToolbarPreferencesTests.cs` — missing = shown; old `showSelectionToolbar=false`; one toolbar
+  saved alone keeps unknown workspace members; never overwrites another instance's toolbar; dialog saves only changed toggles; all
+  hidden restored from Settings; quick save refuses an unreadable file.
+- `tests/WorkHub.Tests/Settings/SettingsDialogUiSaveTests.cs` — toolbar-only save keeps a newer Repository; two toolbars write exactly two
+  keys; toolbar + autosave in one commit; one toolbar keeps the others and autosave saved meanwhile; Repository edit valid / invalid;
+  edit-then-restore is not an edit; no change sends nothing; explicit save replaces an unreadable file with a copy; Cancel; failed save.
+- `tests/WorkHub.Tests/Settings/SettingsSaveCoordinationTests.cs` — unknown members kept; stale `Current` keeps the other process's
+  change; overlapping saves serialized; unchanged toggle never overwrites; lock timeout; write failure; unreadable / wrong types.
+- `tests/WorkHub.Tests/ViewModels/WorkspaceInfoAndToolbarTests.cs` — default shown; hidden toolbar keeps every command usable; each menu
+  command changes only its toolbar; all hidden restorable; preference loaded after start-up applied.
+- `tests/WorkHub.Tests/Architecture/Phase13AUiContractTests.cs` — three toolbars follow only their preference; hidden tree/content
+  toolbar leaves a compact More with every action; contextual show/hide; one checkbox per toolbar; icon-only controls named.
+- Also touching `ui.workspace`: `NotesAutoSaveSettingsTests`, `WindowStateSaverTests`, `WindowStateSettingsTests`.
+
+All of these must keep passing unchanged (P27-Q7(a)); §6 lists the new cases.
+
+## 3. Proposed design
+
+### 3.1 Settings keys
+
+```json
+"ui": { "workspace": {
+  "showTreeToolbar": true, "showSelectionToolbar": true, "showContentToolbar": true,
+  "treeButtons":    { "archiveFolder": false },
+  "contentButtons": { "checkAll": false, "stopChecking": false }
+} }
+```
+
+- `ui.workspace.treeButtons.<id>` and `ui.workspace.contentButtons.<id>`, ids from §2.2 (camelCase, read case-insensitively).
+  **Missing object or missing id = shown.** A new profile writes neither object (P27-Q9(a): every button shown, today's layout).
+- Model: `WorkspaceUiSettings.TreeButtons` / `ContentButtons`, each a case-insensitive `Dictionary<string, bool>`; `Normalize` turns a
+  null into an empty one; `Clone` copies both. `IsButtonShown(side, id)` = `!dict.TryGetValue(id, out var v) || v`.
+- **Ids unknown to this build are kept** in the file and in the dictionary (a newer build's button) and are ignored on screen.
+- No `settingsVersion` bump and no migration: the change is additive with "missing = shown" defaults (P27-Q6).
+- Wrong value types (for example `"treeButtons": 5` or `"rename": "no"`) follow today's rule: the file counts as unreadable
+  (`WrongTypes_CountAsUnreadable_ForBothSaveKinds`), P27-Q10(a).
+
+### 3.2 Relation to the whole-toolbar switches (old profiles)
+
+- The three `show*Toolbar` switches keep their meaning and their keys. **A toolbar is shown only when its switch is on; a button is
+  shown only when its toolbar is shown and its own key is not false** (Phase 25 D11: the switch wins when off).
+- A profile that saved `showTreeToolbar=false` (or the content one) opens exactly as before: toolbar hidden, compact More shown.
+  The per-button keys are not created for it. Turning the toolbar back on shows every button (none is hidden yet).
+- Hiding buttons never writes a `show*Toolbar` key, and switching a toolbar off never rewrites per-button keys, so both choices
+  survive each other: switching the toolbar on again restores the same partial set.
+- Older builds (Phase 13A or later) ignore the new keys when loading (all buttons shown) and keep them when they save, because their
+  `Update` merge writes only the members it names. Nothing in this phase changes the full-file `Save(AppSettings)` contract.
+
+### 3.3 Settings UI (Settings → Workspace)
+
+Proposal (P27-Q2(a)): keep the page and the existing checkboxes; under each of "Show the tree toolbar" and "Show the content toolbar"
+add an indented, collapsible "Buttons" list with one checkbox per button, in toolbar order and grouped as in §2.2, with the same icon
+and the automation name "Show <button> on the tree toolbar" / "… on the content toolbar".
+
+- While the toolbar checkbox is off, its button checkboxes stay visible but disabled, keeping their values (§3.2).
+- Each list has **"Show all buttons"**: it ticks every button of that toolbar in the draft (saved with Save, like every page).
+- The page text changes to: "Each toolbar, and each button on it, is shown or hidden on its own. Hidden buttons stay in More (⋯), the
+  right-click menus and the keys." Nothing is saved until Save; Cancel discards; Save follows §3.5.
+- The selection toolbar keeps its single checkbox (unless P27-Q1(b)).
+
+### 3.4 Behaviour on screen
+
+1. **Hiding one button** collapses it (`Visibility=Collapsed`, no gap). The command itself is untouched: menus, More, keys, drag and
+   drop and CanExecute behave as today. Accessible names of the remaining buttons do not change.
+2. **Separators** (content toolbar) are shown only between two groups that each still show at least one button; the tree toolbar,
+   which has none today, gets none.
+3. **More (⋯) while buttons are hidden** — P27-Q4(a): the compact More of that toolbar appears at the end of the toolbar as soon as
+   **one** of its buttons is hidden, with the full action menu of that toolbar (tree: `WorkspaceSelectionMenu`; content: the existing
+   content More menu). This matters for **Up one level** and **Open Trash**, which are in no other menu (§2.2).
+4. **All buttons of one group hidden** → the group (and its separator) disappears; nothing else changes.
+5. **All buttons of a toolbar hidden** → shown exactly as if that toolbar were switched off: the toolbar collapses and the compact More
+   (tree: beside search; content: beside the breadcrumb) takes its place. The `show*Toolbar` value is not changed.
+6. **Getting buttons back:** Settings → Workspace always lists every button (also when the toolbar is off or empty). In addition,
+   P27-Q3(a): the toolbar's right-click menu (and the content More menu) get "Customize buttons…", which opens Settings on the Workspace
+   page; P27-Q3(b) would add per-button "Hide this button" / "Show all buttons" quick actions (§3.5 quick save).
+7. **Keys** (F2, Del, Enter, Backspace, Ctrl+I, Ctrl+F, Ctrl+Shift+A/T) and **drag and drop** never depend on button visibility.
+   Hiding a button never disables a command.
+8. **Keyboard focus:** a collapsed button is not a Tab stop; the Tab order of the remaining buttons is unchanged. If the focused
+   button is hidden while focus is on it (possible only with the P27-Q3(b) quick action), focus moves to the next visible control of
+   the same toolbar, else to More, else to the tree / content list.
+9. **Phase 26 banners** are not affected; a failed quick save reports in the Workspace banner as today (a persistent error).
+
+### 3.5 Saving only what the user changed
+
+- New edit member `SettingsEdit.Buttons` (`WorkspaceButtonChanges`): a set of `(side, id) → bool`. Empty means not written. Under the
+  lock, on the document as it is now, the store writes **only** `ui.workspace.treeButtons.<id>` / `contentButtons.<id>` for each named
+  pair (`Child` creates `treeButtons` / `contentButtons` when missing). Every other member — other ids, unknown ids, `show*Toolbar`,
+  `ui.notes.autosave`, `ui.window`, `lastPrimaryTab`, Repository, unknown members anywhere — keeps its on-disk value. A re-shown button
+  is written as `true` (not removed), P27-Q6(a).
+- `WorkspaceButtonChanges` refuses ids that are not in the catalogue of §2.2 (a programming error, thrown before the lock).
+- **Dialog:** `SettingsViewModel` keeps the opened values of every button and sends only the pairs the user changed
+  (`ChangedButtons`, like `ChangedToolbars`). It joins the existing commits: UI-only → `SaveUiPreferencesAsync(toolbars, buttons,
+  notesAutoSave)`; with a Repository edit → `SaveRepositoryAsync(..., buttons)`, which validates first and writes nothing on an error.
+  `ChangesOnlyNotesAutoSave` and the "no change sends nothing" rule must also consider buttons.
+- **Quick action** (only with P27-Q3(b)): `SettingsService.SaveWorkspaceButtonAsync(side, id, show)` = one pair, never replaces an
+  unreadable file (`FileUnreadable`, nothing written, error in the banner), shown state = saved state (as `SetToolbarAsync`).
+- After a save, `SettingsService.Changed` refreshes `WorkspacePreferencesViewModel` in this process (marshalled to the UI thread, as
+  today). Another WorkHub process on the same profile keeps showing its own loaded values until it saves or restarts — same as today's
+  toolbar switches; its later save writes only its own changed pairs, so it never undoes ours.
+
+## 4. Risks
+
+- **Lost writes between windows/processes:** mitigated by per-pair edits on the re-read document under the lock (§3.5), covered by
+  TB-S5–S8. The dialog must diff against its **opened** values, not against `Current` at save time.
+- **A command with no other entry point:** Up one level and Open Trash are not in the list menu; mitigated by §3.4 rule 3 (More as soon
+  as one button is hidden) or, alternatively, by P27-Q8.
+- **Old profiles:** must open unchanged (§3.2); TB-M1–M4.
+- **Settings page length:** 23 extra checkboxes; mitigated by collapsible lists (P27-Q2).
+- **Strict JSON:** a hand-edited wrong type makes the file unreadable as today (P27-Q10).
+- **Scope creep:** the selection strip roughly doubles GUI work; kept out unless P27-Q1(b).
+
+## 5. Out of scope (Phase 27)
+
+New commands, new keys, reordering buttons, icon/label changes, the Repository and Owner toolbars, the selection strip (unless
+P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy variant, release.
+
+## 6. Acceptance tests (design level; fake data; temp settings files; gates, no sleeps)
+
+### 6.1 Settings model and store (`WorkspaceButtonSettingsTests`, new)
+
+- **TB-D1** new profile (no file): every tree and content button shown; the file written at creation has no `treeButtons` /
+  `contentButtons`.
+- **TB-D2** file without the objects, with an empty object, or with only unknown ids: every known button shown; unknown ids preserved
+  in memory and on the next save.
+- **TB-M1** old file `showTreeToolbar=false`: tree toolbar hidden, compact More shown, no per-button key created by loading or by an
+  unrelated save (Repository, autosave, window state).
+- **TB-M2** old file `showContentToolbar=false` + `contentButtons.check=false`: content toolbar hidden; switching it on shows all but Check.
+- **TB-M3** old file `showSelectionToolbar=false`: unchanged meaning (regression of the existing case).
+- **TB-M4** a file written by this build opened by the previous build's loader (Phase 26 types): loads, all buttons shown; that
+  build's toolbar quick save keeps `treeButtons` / `contentButtons` untouched.
+- **TB-S1** hide one tree button: exactly one key written (`ui.workspace.treeButtons.<id>=false`); every other byte-relevant member
+  (Repository, `show*Toolbar`, `ui.notes`, `ui.window`, unknown members in `ui.workspace` and in `treeButtons`) unchanged. Same for a
+  content button. Theory over every id of both sides.
+- **TB-S2** show it again: `true` written; nothing else changes.
+- **TB-S3** case-insensitive read (`"CheckAll": false`) and the write updates that member instead of adding a second one.
+- **TB-S4** an unknown id in an edit is refused before the lock; nothing written.
+- **TB-S5** two instances: A hides `rename`, B (stale `Current`) hides `checkAll` → both false on disk; A's `Current` after B's next
+  save shows both.
+- **TB-S6** interleaved: A's dialog opens, B hides `newNote` and saves, A changes only `moveTo` and saves → `newNote` stays hidden.
+- **TB-S7** A's dialog opens with `open` hidden, B shows it, A saves an unrelated change → `open` stays shown (unchanged pair not sent).
+- **TB-S8** B saves Repository / autosave / window state between A's open and save → A's button save keeps them.
+- **TB-S9** quick save (P27-Q3(b)) on an unreadable file → `FileUnreadable`, file untouched; explicit dialog save → replaced, copy kept.
+- **TB-S10** lock held by another process → timeout, nothing written; write failure → reported, `Current` unchanged.
+- **TB-S11** wrong types (`treeButtons: 5`, `"rename": "no"`) → unreadable for both save kinds (P27-Q10(a)).
+
+### 6.2 Dialog (`SettingsDialogUiSaveTests` additions)
+
+- **TB-UI1** buttons only → `SaveUiPreferencesAsync`, no Repository sent, only the changed pairs.
+- **TB-UI2** buttons + toolbar switch + autosave → one commit, exactly those keys.
+- **TB-UI3** Repository edit + buttons, valid → one commit; invalid → refused, no button key written.
+- **TB-UI4** toggled then toggled back → nothing sent for that pair; "no change" → nothing written.
+- **TB-UI5** "Show all buttons" with two hidden → exactly those two written `true`.
+- **TB-UI6** toolbar switch off → its button checkboxes disabled, values kept; Cancel writes nothing.
+
+### 6.3 View model (`WorkspaceInfoAndToolbarTests` additions)
+
+- **TB-V1** each button's visibility = switch && own key, for both sides (theory over ids).
+- **TB-V2** hiding any button keeps its command executable from the menu / More / key path.
+- **TB-V3** one hidden → that toolbar's More visible (P27-Q4(a)); none hidden → More hidden; all hidden → toolbar collapsed + More.
+- **TB-V4** separators: shown only between two non-empty groups.
+- **TB-V5** `SettingsService.Changed` from another thread updates visibility on the UI context.
+- **TB-V6** preferences loaded after the view model was created are applied (as the existing start-up case).
+
+### 6.4 Contract (`Phase27ContractTests`, new)
+
+- **TG27-C1** every button in the two toolbars carries a catalogue id and binds its visibility to that id; no catalogue id is missing
+  from XAML and no extra id exists.
+- **TG27-C2** every catalogue command is reachable without its button (menu, More or key), Up one level and Open Trash included.
+- **TG27-C3** the Settings page has one named checkbox per catalogue id plus "Show all buttons" per toolbar.
+- **TG27-C4** the store writes `treeButtons` / `contentButtons` only from `SettingsEdit.Buttons`; nothing in Phase 27 calls the full
+  `Save(AppSettings)`.
+- **TG27-C5** the existing Phase 13A contracts still hold (three switches, compact More, one checkbox per toolbar).
+
+### 6.5 GUI (Windows, local; test profile only, isolated launcher, `--data-root`; real input; state read via UIA)
+
+- **GT27-1** new test profile: both toolbars show every button; Settings lists every button ticked.
+- **GT27-2** copy of an old-style profile with `showTreeToolbar=false`: tree toolbar hidden, More present; turning it on shows all buttons.
+- **GT27-3** hide Rename and Archive folder (tree) and Check all, Stop checking (content) in Settings, Save: those buttons gone, others
+  in place; the content Check group keeps Check; F2 still renames; the More menus contain the hidden actions.
+- **GT27-4** hide every Check-group button: the group and its separator disappear.
+- **GT27-5** hide every tree button: tree toolbar collapses, More beside search; Settings still lists them; "Show all buttons" + Save
+  restores them.
+- **GT27-6** hide Up one level and Open Trash: both reachable from the content More; Backspace still goes up.
+- **GT27-7** close and reopen WorkHub on the same profile: the choice is kept; `settings.json` diff shows only the changed pairs.
+- **GT27-8** two windows on the same test root: window B hides a content button and saves; window A (opened earlier) changes a tree
+  button and saves; the file keeps both; window A after restart shows both.
+- **GT27-9** with Repository settings edited by window B after A's Settings dialog opened: A's button-only save keeps B's Repository.
+- **GT27-10** (P27-Q3) "Customize buttons…" opens Settings → Workspace; with P27-Q3(b), right-click → Hide this button hides only it.
+
+## 7. Open decisions (all pending review)
+
+- **P27-Q1 scope (Phase 25 D10):** (a) tree toolbar (left) and content toolbar (right) only (recommended); (b) also the selection strip's
+  Project / Folder buttons.
+- **P27-Q2 Settings UI:** (a) collapsible "Buttons" list under each existing toolbar checkbox on the Workspace page (recommended);
+  (b) a separate "Toolbars" page; (c) a "Customize toolbar…" dialog per toolbar.
+- **P27-Q3 re-enable / quick access:** (a) Settings only, plus "Customize buttons…" in the toolbar's right-click menu and the content
+  More (recommended); (b) also per-button "Hide this button" and "Show all buttons" quick actions (needs `ContextMenuService.ShowOnDisabled`
+  for disabled buttons and the quick-save tests TB-S9).
+- **P27-Q4 More (⋯) with a partial toolbar:** (a) shown as soon as one button of that toolbar is hidden (recommended; keeps Up one level and
+  Open Trash reachable); (b) only when the whole toolbar is hidden or empty (requires P27-Q8(a)).
+- **P27-Q5 an emptied toolbar:** (a) behaves exactly like a switched-off toolbar without changing the switch (recommended); (b) also turns the
+  switch off.
+- **P27-Q6 keys:** (a) `ui.workspace.treeButtons.<id>` / `contentButtons.<id>`, missing = shown, re-show writes `true`, no version bump
+  (recommended); (b) remove the key on re-show; (c) a list of hidden ids.
+- **P27-Q7 the old switches:** (a) keep `show*Toolbar`, the switch wins when off, per-button values kept (recommended, Phase 25 D11);
+  (b) replace each switch with "all buttons hidden" (migration needed).
+- **P27-Q8 buttons without a menu entry:** (a) add Up one level and Open Trash to the content list's right-click menu; (b) leave as is and rely
+  on P27-Q4(a) (recommended for Phase 27); (c) make those two buttons not hideable.
+- **P27-Q9 defaults for a new profile:** (a) every button shown (recommended); (b) a reduced default set (name it).
+- **P27-Q10 wrong value types:** (a) the file is unreadable as today (recommended, consistent); (b) ignore only the bad member.
+
+## 8. Not changed by this proposal
+
+No source, test, schema, settings format, package or version change in this revision. Phase 26 behaviour, the Repository and Owner
+areas, the .NET 8 legacy variant. No test run, no tag, no release.
