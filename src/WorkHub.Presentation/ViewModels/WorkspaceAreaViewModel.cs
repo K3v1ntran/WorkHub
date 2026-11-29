@@ -1663,6 +1663,8 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
         var notAttempted = 0;
         IsLifecycleBusy = true;
         BannerMessage = $"Archiving {ProjectCount(targets.Count)}…";
+        _batchCountsDeferred = true; // Phase 28 (Q4): one count read when the batch ends, not one per Project
+        _batchCountsDue = false;
         try
         {
             for (var i = 0; i < targets.Count; i++)
@@ -1728,10 +1730,23 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
                     break;
             }
 
+            _batchCountsDeferred = false;
+            if (_batchCountsDue)
+                _ = Trash.RefreshCount(); // once, for every removal of the batch (the Archived count is read just below)
+            _batchCountsDue = false;
             Archived.OnLifecycleCompleted();
         }
         finally
         {
+            if (_batchCountsDeferred)
+            {
+                // Defensive: the loop ended by an unexpected exception; the counts are still read once.
+                _batchCountsDeferred = false;
+                if (_batchCountsDue)
+                    RefreshPanelCounts();
+                _batchCountsDue = false;
+            }
+
             IsLifecycleBusy = false;
         }
 
@@ -2552,8 +2567,7 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     private void ApplyRemoved(long nodeId)
     {
         Touch(nodeId);
-        _ = Trash.RefreshCount(); // a Project or Folder may have entered the Trash (here or in another window)
-        _ = Archived.RefreshCount(); // ... or may have been archived
+        RefreshPanelCounts(); // a Project or Folder may have entered the Trash or been archived (here or in another window)
         if (!_nodes.TryGetValue(nodeId, out var node))
             return;
         if (SelectedNode is { } selected && IsSelfOrBelow(selected, node))
@@ -2561,6 +2575,26 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
         CollectionOf(node).Remove(node);
         ForgetSubtree(node);
     }
+
+    /// <summary>
+    /// Starts a read of the Trash and Archived counts, or — while a Bulk Archive batch runs (Phase 28, Q4) — records that one is
+    /// due. Each count read lists every root of its panel; started after every archived Project it overlapped the next write and
+    /// grew with the number archived. The batch reads the counts once when it ends (also when it stops after a partial write).
+    /// </summary>
+    private void RefreshPanelCounts()
+    {
+        if (_batchCountsDeferred)
+        {
+            _batchCountsDue = true;
+            return;
+        }
+
+        _ = Trash.RefreshCount();
+        _ = Archived.RefreshCount();
+    }
+
+    private bool _batchCountsDeferred;
+    private bool _batchCountsDue;
 
     private static bool IsSelfOrBelow(WorkspaceNodeViewModel candidate, WorkspaceNodeViewModel root)
     {
@@ -2701,8 +2735,7 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     {
         var cached = _nodes.GetValueOrDefault(nodeId);
         StampRead(cached is null ? new List<long> { nodeId } : SubtreeIds(cached));
-        _ = Trash.RefreshCount();
-        _ = Archived.RefreshCount();
+        RefreshPanelCounts();
         if (cached is null)
             return;
         if (SelectedNode is { } selected && IsSelfOrBelow(selected, cached))

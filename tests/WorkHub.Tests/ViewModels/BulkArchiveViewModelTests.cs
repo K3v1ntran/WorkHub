@@ -543,6 +543,103 @@ public sealed class BulkArchiveViewModelTests : IDisposable
         await Settle(area);
     });
 
+    // ---- Phase 28 (Q4): the panel counts are read once per batch -------------------------------------------------------------
+
+    private async Task AssertCountsMatchTheStore(WorkspaceAreaViewModel area)
+    {
+        await Settle(area);
+        Assert.Equal(await _other.CountArchivedAsync(), area.Archived.Count);
+        Assert.Equal(await _other.CountTrashAsync(), area.Trash.Count);
+    }
+
+    [Fact]
+    public Task Q4a_ACompletedBatch_ReadsEachCountOnce_AndTheCountsMatchTheStore() => InContext(async () =>
+    {
+        var (area, _, _, p) = await World(projects: 4);
+        await Settle(area);
+        var (archivedBefore, trashBefore) = (_treeStore.Calls("countArchived"), _treeStore.Calls("countTrash"));
+
+        await area.ArchiveProjectsInFolderCommand.ExecuteAsync();
+
+        Assert.Equal(4, _treeStore.Calls("archiveInPlace"));
+        Assert.Equal(archivedBefore + 1, _treeStore.Calls("countArchived")); // not one per archived Project
+        Assert.Equal(trashBefore + 1, _treeStore.Calls("countTrash"));
+        await AssertCountsMatchTheStore(area);
+        Assert.Equal(4, area.Archived.Count);
+    });
+
+    [Fact]
+    public Task Q4b_AnExceptionStopsTheBatchAfterAPartialWrite_TheCountsAreReadOnce() => InContext(async () =>
+    {
+        var (area, _, _, _) = await World(projects: 4);
+        await Settle(area);
+        var archivedBefore = _treeStore.Calls("countArchived");
+        var gate = _treeStore.HoldCommitted("archiveInPlace");
+        var batch = area.ArchiveProjectsInFolderCommand.ExecuteAsync();
+        gate.WaitEntered();
+        _treeStore.ScriptArchiveInPlace = _ => Task.FromException<BulkArchiveResult>(new InvalidOperationException("disk"));
+        gate.Release();
+        await batch;
+
+        Assert.Equal(archivedBefore + 1, _treeStore.Calls("countArchived"));
+        await AssertCountsMatchTheStore(area);
+        Assert.Equal(1, area.Archived.Count); // P1 only
+    });
+
+    [Fact]
+    public Task Q4c_TheConfirmedPlaceIsMarkedMidBatch_TheStopIsCountedOnce_AndTheCountsMatchTheStore() => InContext(async () =>
+    {
+        var (area, f, _, _) = await World(projects: 4);
+        await Settle(area);
+        var (archivedBefore, trashBefore) = (_treeStore.Calls("countArchived"), _treeStore.Calls("countTrash"));
+        var gate = _treeStore.HoldCommitted("archiveInPlace");
+        var batch = area.ArchiveProjectsInFolderCommand.ExecuteAsync();
+        gate.WaitEntered();
+        await MarkFolder(f, FolderLifecycleKind.Trash);
+        gate.Release();
+        await batch;
+
+        Assert.Equal(2, _treeStore.Calls("archiveInPlace"));               // P1 archived, P2 LocationNotLive: the batch stops
+        Assert.Equal(archivedBefore + 1, _treeStore.Calls("countArchived"));
+        Assert.Equal(trashBefore + 1, _treeStore.Calls("countTrash"));   // the origin's removal is counted in the same single read
+        await AssertCountsMatchTheStore(area);
+    });
+
+    [Fact]
+    public Task Q4d_AProjectMovedElsewhere_IsReconciledInsideTheBatch_TheCountsAreStillReadOnce() => InContext(async () =>
+    {
+        var (area, _, x, p) = await World();
+        await Settle(area);
+        var archivedBefore = _treeStore.Calls("countArchived");
+        var gate = _treeStore.HoldCommitted("archiveInPlace");
+        var batch = area.ArchiveProjectsInFolderCommand.ExecuteAsync();
+        gate.WaitEntered();
+        Assert.True((await _other.MoveAsync(p[1], x)).Value);
+        await MarkFolder(x, FolderLifecycleKind.Archive); // P2's re-read finds it not live (B20): a read-derived removal
+        gate.Release();
+        await batch;
+
+        Assert.Equal(archivedBefore + 1, _treeStore.Calls("countArchived"));
+        await AssertCountsMatchTheStore(area);
+    });
+
+    [Fact]
+    public Task Q4e_TheSingleArchive_StillReadsTheCountsRightAway() => InContext(async () =>
+    {
+        var (area, _, _, p) = await World();
+        await Expand(area, Node(area.Roots, "F"));
+        area.SelectedNode = Node(Node(area.Roots, "F").Children, "P1");
+        await Settle(area);
+        var (archivedBefore, trashBefore) = (_treeStore.Calls("countArchived"), _treeStore.Calls("countTrash"));
+
+        await area.ArchiveProjectCommand.ExecuteAsync();
+
+        Assert.True(_treeStore.Calls("countArchived") > archivedBefore);
+        Assert.True(_treeStore.Calls("countTrash") > trashBefore);
+        await AssertCountsMatchTheStore(area);
+        Assert.Equal(("Archived", 1L), (Row(p[0]).Status, Row(p[0]).Serial));
+    });
+
     [Fact]
     public Task B14_UndoIsNotOfferedAfterTheVisitEnded() => InContext(async () =>
     {
