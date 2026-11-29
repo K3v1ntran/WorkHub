@@ -162,3 +162,57 @@ All on `2fdb071`, clean worktree, `WorkHub.App` and `WorkHub.Tests` built in the
 
 Evidence (outside the repository): `C:\WorkHubTest11\evidence\p28-fix\` — `build\`, `before-after\`, `b16\runs\`, `trx\`, `gui\`,
 `scripts\`.
+
+## 10. Follow-up after review: list lock during the Delete Apply, README sync
+
+Decided: Q4 kept as `2fdb071` (fixture, 60 s timeout and assertions unchanged). The figures of §8 (2,957 passed / 0 failed /
+6 skipped in every full run) belong to **`2fdb071`**; the results below belong to the new head.
+
+| Commit | Content |
+| --- | --- |
+| `97c5bab` | `ManageTagsViewModel.IsRowSelectionEnabled` (false exactly from the Delete Apply call until it returns or throws); `TagList.IsEnabled` bound to it; regressions TD-VM2b (rewritten), TD-VM2 (one assertion added), TD-VM2c, TD-VM2d; contract TG28-C3 |
+| `92eee32` | README sync (Q6 (a)) |
+
+**Regressions (gated, no `Sleep`).**
+- **TD-VM2b:** clientA previewed; its Apply is held by the `applyTagDelete` gate; picking Infra is refused; the shown row and the
+  Apply target stay clientA; `IsRowSelectionEnabled` is false; the store has exactly one Apply, for clientA. After release: the
+  list is enabled again, unlocked once, at the moment the Apply returned (while `IsWriting` was still true and before the
+  post-commit list re-read started); the re-read then ran as before.
+- **TD-VM2** (control): while the Delete preview READ is held the list stays enabled; the pick is accepted, the late preview is
+  dropped and Confirm stays off until a preview of the new row.
+- **TD-VM2c:** an Apply that throws unlocks the list, keeps the row, reports "Could not delete the tag. …", `ChangedAny` false.
+- **TD-VM2d:** a Rename Apply keeps the list enabled (Rename / Merge unchanged).
+- **TG28-C3** (XAML contract): `TagList` binds `IsEnabled` to `IsRowSelectionEnabled` and keeps its `SelectedItem`, `ItemsSource`,
+  `SelectionMode` and AutomationId; no `IsHitTestVisible` / `Focusable` override; the code-behind sets neither its selection nor
+  its enabled state; the view model sets the lock exactly once and clears it exactly once.
+
+**Verification at `92eee32`** (clean worktree, `WorkHub.App` and `WorkHub.Tests` built per configuration):
+
+| Run | Debug | Release |
+| --- | --- | --- |
+| Targeted: Manage tags (all classes), Phase 13A / 21 / 22 / 23 / 24 / 27 / 28 contracts | 115 / 115 passed | 115 / 115 passed |
+| Full suite (one run each) | 2,960 passed / 0 failed / 6 skipped (total 2,966) | 2,960 / 0 / 6 |
+
+Total 2,966 = 2,963 (`2fdb071`) + TD-VM2c, TD-VM2d, TG28-C3. O2: 0 hits in both full runs; cause still unknown.
+
+**GUI GT28-3 (Windows, Release `92eee32`, fresh test root, real mouse and keys).** clientA previewed ("Delete “clientA” from 2
+projects…", Confirm on, list enabled); a `BEGIN EXCLUSIVE` lock on the test database holds the Delete Apply inside its write; Confirm
+clicked → list disabled; a real mouse click on the Infra row and the real keys Down, Home, End → the shown row stays clientA and the
+list stays disabled; lock released → list enabled again, "Deleted “clientA” from 2 projects.", the database keeps only `Infra=2`.
+**8 / 0 PASS** (`p28-ui-lock\gui\gt28-3-uilock.log`). Limits: the keys went to the dialog's focused element (a disabled list cannot
+take focus, so the list itself never received them); no pre-change control run of GT28-3 was made. Two first attempts stopped in
+the fixture setup ("New Project" not found within 5 s) while a full suite was running on the machine; the passing run was made
+after the suites ended, with the same script.
+
+**README (`92eee32`).**
+- Workspace → Toolbars: the three switches, then "Buttons of a toolbar" (Settings → Workspace → Buttons for the tree and content
+  toolbars, groups and icons, Show all buttons, saved with Save, commands kept in menus / More / keys, separators), both places of
+  the tree More, the content More (and hidden while the project's Trash is open), Customize buttons…, `ui.workspace.treeButtons` /
+  `contentButtons` (missing = shown, ids ignore case, unknown ids kept, only changed buttons written) and the TB-M4 compatibility
+  with the Phase 26 build.
+- New "Messages that hide by themselves": the auto-hidden successes, the 5 s rule, the pointer / focus hold and fresh restart, the
+  visibility rule, and the messages that stay (errors and refusals, partial results, notices, Undo, Details); Dismiss unchanged.
+- "Not available yet": only drag and drop of a project's content is listed; tree drag and drop and the empty-space click were
+  already described in Workspace (Phase 25) and are unchanged.
+
+**Still pending:** O2 cause; Phase 15–23, D10 and P3 tracked separately; no merge, `main` push, tag or release.
