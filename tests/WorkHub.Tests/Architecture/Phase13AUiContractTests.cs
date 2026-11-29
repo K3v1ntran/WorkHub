@@ -222,9 +222,13 @@ public sealed class Phase13AUiContractTests
         var treeMore = Named(window, "TreeMoreButton");
         Assert.Equal("{Binding IsTreeMoreVisible, Converter={StaticResource BoolToVisibility}}", (string?)treeMore.Attribute("Visibility"));
         Assert.Equal("{StaticResource WorkspaceSelectionMenu}", (string?)treeMore.Attribute("ContextMenu"));
-        var treeCommands = Named(window, "TreeToolbar").Descendants(P + "Button").Select(b => (string?)b.Attribute("Command")).ToHashSet();
+        // Phase 27 review fix: the tree toolbar now also holds TreeToolbarMoreButton (no Command; it opens the same menu), so only
+        // the command buttons are compared.
+        var treeCommands = Named(window, "TreeToolbar").Descendants(P + "Button").Select(b => (string?)b.Attribute("Command")).Where(c => c is not null).ToHashSet();
         var selectionMenu = Keyed(window, "WorkspaceSelectionMenu").Descendants(P + "MenuItem").Select(m => (string?)m.Attribute("Command")).ToHashSet();
+        Assert.Equal(9, treeCommands.Count);
         Assert.Subset(selectionMenu, treeCommands);
+        Assert.Equal("{StaticResource WorkspaceSelectionMenu}", (string?)Named(window, "TreeToolbarMoreButton").Attribute("ContextMenu"));
 
         var contentMore = Named(window, "ContentMoreButton");
         Assert.Contains(contentMore.Descendants(P + "Condition"),

@@ -4,7 +4,11 @@ namespace WorkHub.Core.Settings;
 /// <param name="Id">The settings key under <c>ui.workspace.treeButtons</c> / <c>contentButtons</c> (camelCase).</param>
 /// <param name="Label">The button's accessible name in the main window; also the Settings checkbox label.</param>
 /// <param name="Group">The group the button belongs to (content separators are drawn between visible groups).</param>
-public sealed record WorkspaceToolbarButton(WorkspaceToolbar Toolbar, string Id, string Label, string Group);
+/// <param name="Icon">
+/// The key of the button's icon in the app's icon dictionary (<c>Img.*</c>), the same image the toolbar button shows; null for a
+/// button that shows text only. The Settings list draws it next to the checkbox.
+/// </param>
+public sealed record WorkspaceToolbarButton(WorkspaceToolbar Toolbar, string Id, string Label, string Group, string? Icon);
 
 /// <summary>
 /// Phase 27 (proposal Revision 2, Q1(a)): the catalogue of the buttons that can be shown or hidden one by one — the nine tree
@@ -25,34 +29,59 @@ public static class WorkspaceToolbarButtons
 
     public static IReadOnlyList<WorkspaceToolbarButton> Tree { get; } =
     [
-        new(WorkspaceToolbar.Tree, "newFolder", "New Folder", TreeCreate),
-        new(WorkspaceToolbar.Tree, "newProject", "New Project", TreeCreate),
-        new(WorkspaceToolbar.Tree, "rename", "Rename", TreeEdit),
-        new(WorkspaceToolbar.Tree, "moveTo", "Move to", TreeEdit),
-        new(WorkspaceToolbar.Tree, "archiveProject", "Archive project", TreeProjectLifecycle),
-        new(WorkspaceToolbar.Tree, "trashProject", "Move project to Trash", TreeProjectLifecycle),
-        new(WorkspaceToolbar.Tree, "archiveFolder", "Archive folder", TreeFolderLifecycle),
-        new(WorkspaceToolbar.Tree, "trashFolder", "Move folder to Trash", TreeFolderLifecycle),
-        new(WorkspaceToolbar.Tree, "removeFolder", "Remove empty folder", TreeFolderLifecycle),
+        new(WorkspaceToolbar.Tree, "newFolder", "New Folder", TreeCreate, "Img.FolderAdd"),
+        new(WorkspaceToolbar.Tree, "newProject", "New Project", TreeCreate, "Img.ProjectAdd"),
+        new(WorkspaceToolbar.Tree, "rename", "Rename", TreeEdit, "Img.Rename"),
+        new(WorkspaceToolbar.Tree, "moveTo", "Move to", TreeEdit, "Img.Move"),
+        new(WorkspaceToolbar.Tree, "archiveProject", "Archive project", TreeProjectLifecycle, "Img.Archive"),
+        new(WorkspaceToolbar.Tree, "trashProject", "Move project to Trash", TreeProjectLifecycle, "Img.Trash"),
+        new(WorkspaceToolbar.Tree, "archiveFolder", "Archive folder", TreeFolderLifecycle, "Img.Archive"),
+        new(WorkspaceToolbar.Tree, "trashFolder", "Move folder to Trash", TreeFolderLifecycle, "Img.Trash"),
+        new(WorkspaceToolbar.Tree, "removeFolder", "Remove empty folder", TreeFolderLifecycle, "Img.FolderRemove"),
     ];
 
     public static IReadOnlyList<WorkspaceToolbarButton> Content { get; } =
     [
-        new(WorkspaceToolbar.Content, "up", "Up one level", ContentNavigate),
-        new(WorkspaceToolbar.Content, "newFolder", "New content folder", ContentNavigate),
-        new(WorkspaceToolbar.Content, "newLink", "New link", ContentNavigate),
-        new(WorkspaceToolbar.Content, "newNote", "New note", ContentNavigate),
-        new(WorkspaceToolbar.Content, "open", "Open", ContentItem),
-        new(WorkspaceToolbar.Content, "edit", "Edit content item", ContentItem),
-        new(WorkspaceToolbar.Content, "move", "Move content item", ContentItem),
-        new(WorkspaceToolbar.Content, "copyToProject", "Copy to another project", ContentItem),
-        new(WorkspaceToolbar.Content, "moveToProject", "Move to another project", ContentItem),
-        new(WorkspaceToolbar.Content, "moveToTrash", "Move to Trash", ContentItem),
-        new(WorkspaceToolbar.Content, "check", "Check link", ContentCheck),
-        new(WorkspaceToolbar.Content, "checkAll", "Check all links", ContentCheck),
-        new(WorkspaceToolbar.Content, "stopChecking", "Stop checking", ContentCheck),
-        new(WorkspaceToolbar.Content, "openTrash", "Open Trash", ContentTrash),
+        new(WorkspaceToolbar.Content, "up", "Up one level", ContentNavigate, "Img.Up"),
+        new(WorkspaceToolbar.Content, "newFolder", "New content folder", ContentNavigate, "Img.FolderAdd"),
+        new(WorkspaceToolbar.Content, "newLink", "New link", ContentNavigate, "Img.LinkAdd"),
+        new(WorkspaceToolbar.Content, "newNote", "New note", ContentNavigate, "Img.NoteAdd"),
+        new(WorkspaceToolbar.Content, "open", "Open", ContentItem, "Img.Open"),
+        new(WorkspaceToolbar.Content, "edit", "Edit content item", ContentItem, "Img.Edit"),
+        new(WorkspaceToolbar.Content, "move", "Move content item", ContentItem, "Img.Move"),
+        new(WorkspaceToolbar.Content, "copyToProject", "Copy to another project", ContentItem, null),
+        new(WorkspaceToolbar.Content, "moveToProject", "Move to another project", ContentItem, null),
+        new(WorkspaceToolbar.Content, "moveToTrash", "Move to Trash", ContentItem, "Img.Trash"),
+        new(WorkspaceToolbar.Content, "check", "Check link", ContentCheck, "Img.Check"),
+        new(WorkspaceToolbar.Content, "checkAll", "Check all links", ContentCheck, "Img.CheckAll"),
+        new(WorkspaceToolbar.Content, "stopChecking", "Stop checking", ContentCheck, "Img.Stop"),
+        new(WorkspaceToolbar.Content, "openTrash", "Open Trash", ContentTrash, null),
     ];
+
+    /// <summary>The tree toolbar's groups in order (no separators on the tree toolbar; the Settings list is grouped by them).</summary>
+    public static IReadOnlyList<string> TreeGroups { get; } = [TreeCreate, TreeEdit, TreeProjectLifecycle, TreeFolderLifecycle];
+
+    /// <summary>The groups of <paramref name="toolbar"/> in toolbar order.</summary>
+    public static IReadOnlyList<string> GroupsOf(WorkspaceToolbar toolbar) => toolbar switch
+    {
+        WorkspaceToolbar.Tree => TreeGroups,
+        WorkspaceToolbar.Content => ContentGroups,
+        _ => throw new ArgumentOutOfRangeException(nameof(toolbar), toolbar, "Only the tree and content toolbars have customizable buttons."),
+    };
+
+    /// <summary>The heading of a group in the Settings lists (proposal §2.2).</summary>
+    public static string GroupTitle(string group) => group switch
+    {
+        TreeCreate => "Create",
+        TreeEdit => "Edit",
+        TreeProjectLifecycle => "Project lifecycle",
+        TreeFolderLifecycle => "Folder lifecycle",
+        ContentNavigate => "Navigate and create",
+        ContentItem => "Item",
+        ContentCheck => "Check",
+        ContentTrash => "Trash",
+        _ => throw new ArgumentOutOfRangeException(nameof(group), group, "Unknown toolbar group."),
+    };
 
     /// <summary>The content toolbar's groups in order (separators are drawn between consecutive visible groups).</summary>
     public static IReadOnlyList<string> ContentGroups { get; } = [ContentNavigate, ContentItem, ContentCheck, ContentTrash];
@@ -86,6 +115,20 @@ public static class WorkspaceToolbarLayout
     /// </summary>
     public static bool IsMoreVisible(WorkspaceUiSettings settings, WorkspaceToolbar toolbar) =>
         !settings.IsShown(toolbar) || WorkspaceToolbarButtons.For(toolbar).Any(b => !settings.IsButtonShown(toolbar, b.Id));
+
+    /// <summary>
+    /// Review fix (tree toolbar): the More (⋯) at the <b>end of the toolbar</b>, after the remaining buttons — the toolbar is drawn
+    /// and at least one of its buttons is hidden. Never together with <see cref="IsCollapsedMoreVisible"/>.
+    /// </summary>
+    public static bool IsInlineMoreVisible(WorkspaceUiSettings settings, WorkspaceToolbar toolbar) =>
+        IsToolbarVisible(settings, toolbar) && WorkspaceToolbarButtons.For(toolbar).Any(b => !settings.IsButtonShown(toolbar, b.Id));
+
+    /// <summary>
+    /// Review fix (tree toolbar): the compact More (⋯) that stands in for a collapsed toolbar (beside search) — the switch is off or
+    /// every button is hidden. Never together with <see cref="IsInlineMoreVisible"/>; together they cover exactly
+    /// <see cref="IsMoreVisible"/>.
+    /// </summary>
+    public static bool IsCollapsedMoreVisible(WorkspaceUiSettings settings, WorkspaceToolbar toolbar) => !IsToolbarVisible(settings, toolbar);
 
     /// <summary>A content group has at least one visible button.</summary>
     public static bool IsContentGroupVisible(WorkspaceUiSettings settings, string group) =>

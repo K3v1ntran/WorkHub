@@ -342,8 +342,17 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     /// <summary>The tree toolbar is drawn: its switch is on and at least one of its buttons is not hidden.</summary>
     public bool IsTreeToolbarVisible => WorkspaceToolbarLayout.IsToolbarVisible(SavedWorkspace, WorkspaceToolbar.Tree);
 
-    /// <summary>The tree More (⋯) beside search: the switch is off or at least one tree button is hidden.</summary>
-    public bool IsTreeMoreVisible => WorkspaceToolbarLayout.IsMoreVisible(SavedWorkspace, WorkspaceToolbar.Tree);
+    /// <summary>
+    /// The tree More (⋯) beside search: only while the tree toolbar is collapsed (switch off, or every tree button hidden). With
+    /// some buttons hidden the More at the end of the toolbar is used instead (<see cref="IsTreeToolbarMoreVisible"/>).
+    /// </summary>
+    public bool IsTreeMoreVisible => WorkspaceToolbarLayout.IsCollapsedMoreVisible(SavedWorkspace, WorkspaceToolbar.Tree);
+
+    /// <summary>
+    /// The tree More (⋯) at the end of the tree toolbar, after the remaining buttons: the switch is on and some (not all) tree
+    /// buttons are hidden. At most one of the two tree Mores is visible; both open <c>WorkspaceSelectionMenu</c>.
+    /// </summary>
+    public bool IsTreeToolbarMoreVisible => WorkspaceToolbarLayout.IsInlineMoreVisible(SavedWorkspace, WorkspaceToolbar.Tree);
 
     /// <summary>The content toolbar is drawn (the view also hides it while the project Trash is open).</summary>
     public bool IsContentToolbarVisible => WorkspaceToolbarLayout.IsToolbarVisible(SavedWorkspace, WorkspaceToolbar.Content);
@@ -364,6 +373,7 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsTreeToolbarVisible));
         OnPropertyChanged(nameof(IsTreeMoreVisible));
+        OnPropertyChanged(nameof(IsTreeToolbarMoreVisible));
         OnPropertyChanged(nameof(IsContentToolbarVisible));
         OnPropertyChanged(nameof(IsContentMoreVisible));
         TreeButtonVisible.Refresh();

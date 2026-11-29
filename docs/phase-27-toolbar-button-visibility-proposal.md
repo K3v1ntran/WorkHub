@@ -174,6 +174,10 @@ Proposal (P27-Q2(a)): keep the page and the existing checkboxes; under each of "
 add an indented, collapsible "Buttons" list with one checkbox per button, in toolbar order and grouped as in §2.2, with the same icon
 and the automation name "Show <button> on the tree toolbar" / "… on the content toolbar".
 
+- **Groups and icons (review fix after `180dfcd`):** each list shows the §2.2 groups as headings — tree: Create, Edit, Project
+  lifecycle, Folder lifecycle; content: Navigate and create, Item, Check, Trash — with the buttons in toolbar order under them. Each
+  checkbox shows the toolbar button's own icon (the catalogue's `Icon` key, the same `Img.*` resource the toolbar uses; none for the
+  text-only buttons Copy to another project, Move to another project and Open Trash) before its label.
 - While the toolbar checkbox is off, its button checkboxes stay visible but disabled, keeping their values (§3.2).
 - Each list has **"Show all buttons"**: it ticks every button of that toolbar in the draft (saved with Save, like every page).
 - The page text changes to: "Each toolbar, and each button on it, is shown or hidden on its own. Hidden buttons stay in More (⋯), the
@@ -191,9 +195,13 @@ and the automation name "Show <button> on the tree toolbar" / "… on the conten
    from the groups (for example one computed flag per gap in the view model), not from fixed positions. The **tree toolbar keeps its
    current design**: no separators.
 3. **More (⋯) while buttons are hidden** — P27-Q4(a): the compact More of that toolbar is visible as soon as **one** of its buttons is
-   hidden, with the full action menu of that toolbar (tree: `WorkspaceSelectionMenu`; content: the existing content More menu). It
-   stays where it is today (tree: beside search; content: after the content toolbar in the header row). This matters for **Up one
-   level** and **Open Trash**, which are in no other menu (§2.2). Full matrix: §3.4.1.
+   hidden, with the full action menu of that toolbar (tree: `WorkspaceSelectionMenu`; content: the existing content More menu).
+   **Placement (review fix after `180dfcd`):** the content More stays where it is today (after the content toolbar in the header row).
+   The **tree** has two places and **exactly one is active**: with some (not all) tree buttons hidden, More stands **at the end of the
+   tree toolbar**, after the remaining buttons (`TreeToolbarMoreButton`), and the More beside search is hidden; with the toolbar
+   collapsed (switch off or every button hidden), only the More **beside search** (`TreeMoreButton`) is shown. Both open the same
+   `WorkspaceSelectionMenu` (same commands, enabled states, accessible name "More tree actions" and keyboard path). This matters for
+   **Up one level** and **Open Trash**, which are in no other menu (§2.2). Full matrix: §3.4.1.
 4. **All buttons of one group hidden** → the group disappears and rule 2 decides the separators; nothing else changes.
 5. **All buttons of a toolbar hidden** → P27-Q5(a): shown exactly as if that toolbar were switched off: the toolbar collapses and the
    compact More takes its place. The `show*Toolbar` value is not changed.
@@ -212,23 +220,25 @@ and the automation name "Show <button> on the tree toolbar" / "… on the conten
 Applies to **the tree toolbar and the content toolbar alike**, assuming the area that holds them is shown (tree: the Workspace tab's
 tree column; content: a Project is selected and its content is shown).
 
-| State | Toolbar | That toolbar's More (⋯) | Saved values |
-| --- | --- | --- | --- |
-| Switch on, no button hidden | every button shown | hidden | unchanged |
-| Switch on, some buttons hidden | only the remaining buttons shown (separators per rule 2, content only) | **shown** | unchanged |
-| Switch on, every button hidden | collapsed | **shown** | the switch stays **on** |
-| Switch off | collapsed | **shown** | per-button values kept (not rewritten) |
+| State | Toolbar | That toolbar's More (⋯) | Tree: where | Saved values |
+| --- | --- | --- | --- | --- |
+| Switch on, no button hidden | every button shown | hidden | both tree Mores hidden | unchanged |
+| Switch on, some buttons hidden | only the remaining buttons shown (separators per rule 2, content only) | **shown** | at the **end of the tree toolbar** only | unchanged |
+| Switch on, every button hidden | collapsed | **shown** | **beside search** only | the switch stays **on** |
+| Switch off | collapsed | **shown** | **beside search** only | per-button values kept (not rewritten) |
 
 Context rules that stay on top of the matrix:
 
 - **Content toolbar while the project Trash is open:** the content toolbar **and** the content More are both hidden in every row of the
   matrix (today's `IsTrashOpen = False` condition is kept on both).
 - **Content area not shown** (no Project selected, a Folder selected): neither the content toolbar nor its More is shown, as today.
-- **Tree More** keeps its place beside search and opens `WorkspaceSelectionMenu`; the selection strip's More (`SelectionMoreButton`)
-  is always visible and is not part of this matrix.
-- In the view model the matrix becomes four computed flags, `IsTreeToolbarVisible` / `IsTreeMoreVisible` and
-  `IsContentToolbarVisible` / `IsContentMoreVisible` (switch && any visible button, and switch-off || any hidden button), raised when
-  settings change. XAML binds to these flags; the switches themselves keep their names (§6.6).
+- **Tree More** (review fix): at the end of the tree toolbar while the toolbar is drawn with a hidden button, beside search while it is
+  collapsed; never both; both open `WorkspaceSelectionMenu`. The selection strip's More (`SelectionMoreButton`) is always visible and
+  is not part of this matrix.
+- In the view model the matrix becomes computed flags, raised when settings change: `IsTreeToolbarVisible` /
+  `IsContentToolbarVisible` (switch && any visible button); `IsContentMoreVisible` (switch off || any hidden button); for the tree,
+  `IsTreeToolbarMoreVisible` (toolbar drawn && any hidden button → the More at the end of the toolbar) and `IsTreeMoreVisible`
+  (toolbar collapsed → the More beside search). XAML binds to these flags; the switches themselves keep their names (§6.6).
 - Under Q4(b) the "some buttons hidden" row would keep More hidden; under Q5(b) the "every button hidden" row would also turn the
   switch off. Both alternatives remain open in §7.
 
@@ -336,6 +346,9 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
   | switch on, some hidden (one; and all but one) | true (only the others visible) | true | unchanged |
   | switch on, all hidden | false | true | switch still `true` |
   | switch off (with and without per-button keys) | false | true | per-button keys unchanged |
+  For the **tree** the More column is split (review fix): none hidden → both tree Mores hidden; some hidden → only
+  `IsTreeToolbarMoreVisible` (end of the toolbar); all hidden or switch off → only `IsTreeMoreVisible` (beside search); never both,
+  and together they equal the More column above. The content toolbar keeps its single `IsContentMoreVisible`.
   Plus the content context rules: with the project Trash open, content toolbar **and** content More are hidden in all four states;
   with no Project selected neither is shown. Every row also asserts that each command of that toolbar stays executable (TB-V2).
 - **TB-V4** content-toolbar separators (rule 2, §3.4), asserted as the ordered list of visible groups and separators:
@@ -353,11 +366,15 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
 - **TG27-C1** every button in the two toolbars carries a catalogue id and binds its visibility to that id; no catalogue id is missing
   from XAML and no extra id exists.
 - **TG27-C2** every catalogue command is reachable without its button (menu, More or key), Up one level and Open Trash included.
-- **TG27-C3** the Settings page has one named checkbox per catalogue id plus "Show all buttons" per toolbar.
+- **TG27-C3** the Settings page has one named checkbox per catalogue id plus "Show all buttons" per toolbar. Review fix: both lists use
+  one group template (heading, then the checkboxes with icon and label); the groups follow §2.2 and toolbar order; every catalogue
+  icon is exactly the `Img.*` image of that toolbar button (none for text-only buttons) and exists in the icon dictionary.
 - **TG27-C4** the store writes `treeButtons` / `contentButtons` only from `SettingsEdit.Buttons`; nothing in Phase 27 calls the full
   `Save(AppSettings)`.
 - **TG27-C5** the §3.4.1 matrix in XAML, for both toolbars: `TreeToolbar` binds its Visibility to `IsTreeToolbarVisible` and
-  `TreeMoreButton` to `IsTreeMoreVisible`; `ContentToolbar` and `ContentMoreButton` keep their `IsTrashOpen = False` condition and add
+  `TreeMoreButton` to `IsTreeMoreVisible` (collapsed); review fix: `TreeToolbarMoreButton` is the last child of `TreeToolbar`, bound to
+  `IsTreeToolbarMoreVisible`, with the same `WorkspaceSelectionMenu`, name, tooltip and Click-opens-menu path as `TreeMoreButton`, and
+  the two flags are exclusive; `ContentToolbar` and `ContentMoreButton` keep their `IsTrashOpen = False` condition and add
   `IsContentToolbarVisible = True` / `IsContentMoreVisible = True` respectively; no other element (search, tree, LIBRARY, breadcrumb,
   facts, Info, `SelectionMoreButton`) binds to any of these flags; each content separator binds to a per-gap flag (rule 2). Together
   with the updated Phase 13A contracts of §6.6, which keep the three switches, the compact More with every action, and one
@@ -368,14 +385,17 @@ P27-Q1(b)), schema or migration changes, packages, version, the .NET 8 legacy va
 - **GT27-1** new test profile: both toolbars show every button; Settings lists every button ticked.
 - **GT27-2** copy of an old-style profile with `showTreeToolbar=false`: tree toolbar hidden, More present; turning it on shows all buttons.
 - **GT27-3** hide Rename and Archive folder (tree) and Check all, Stop checking (content) in Settings, Save: those buttons gone, others
-  in place; the content Check group keeps Check; F2 still renames; the More menus contain the hidden actions.
+  in place; the content Check group keeps Check; F2 still renames; the More menus contain the hidden actions. Review fix (partial
+  tree toolbar): exactly **one** "More tree actions" is on screen, as the **last item of the tree toolbar** after Archive project … Remove
+  empty folder; the More beside search is not shown; Enter / Space on it and a click open `WorkspaceSelectionMenu` with Rename and
+  Archive folder available. The content More appears after the content toolbar.
 - **GT27-4** hide every Check-group button (Check link, Check all links, Stop checking), Item and Trash groups still visible: read the
   content toolbar's children via UIA in order — Item buttons, then **exactly one** separator, then Open Trash; no separator at either
   end. Then hide every button except the Item group: **no separator** at all. (Today's separators are `Border` elements, which have no
   UIA peer; the implementation either uses WPF `Separator` controls, exposed as `ControlType.Separator`, or this case reads the gaps
   from a `PrintWindow` image of the WorkHub window only — never a screen-region capture.)
-- **GT27-5** hide every tree button: tree toolbar collapses, More beside search; Settings still lists them; "Show all buttons" + Save
-  restores them.
+- **GT27-5** hide every tree button: tree toolbar collapses, only the More **beside search** is shown (no More in a toolbar) and
+  `showTreeToolbar` stays `true` in `settings.json`; Settings still lists them; "Show all buttons" + Save restores them.
 - **GT27-6** hide Up one level and Open Trash: both reachable from the content More; Backspace still goes up.
 - **GT27-7** close and reopen WorkHub on the same profile: the choice is kept; `settings.json` diff shows only the changed pairs.
 - **GT27-8** two windows on the same test root: window B hides a content button and saves; window A (opened earlier) changes a tree
@@ -394,7 +414,7 @@ its intent.
 | `ThreeToolbars_EachFollowOnlyTheirOwnPreference_AndNothingElseIsHidden` | `TreeToolbar` Visibility is exactly `{Binding ShowTreeToolbar, Converter={StaticResource BoolToVisibility}}` | **Changes** to `{Binding IsTreeToolbarVisible, …BoolToVisibility}`. |
 | same | `ContentToolbar` has the condition `{Binding DataContext.ShowContentToolbar, ElementName=WorkspaceTree}` | **Changes** to `DataContext.IsContentToolbarVisible` = `True`; the `IsTrashOpen = False` condition must still be present. |
 | same | no toolbar references another toolbar's switch; search, tree, LIBRARY, breadcrumb, facts, Info, `SelectionMoreButton` follow no switch | **Kept**, extended to the four new flags (a tree flag never appears in the content toolbar and vice versa; the always-visible elements reference none). |
-| `HiddenTreeOrContentToolbar_LeavesACompactMore_WithEveryActionOfThatToolbar` | `TreeMoreButton` Visibility is exactly `{Binding ShowTreeToolbar, Converter={StaticResource InverseBoolToVisibility}}` | **Changes** to `{Binding IsTreeMoreVisible, …BoolToVisibility}` (More is no longer "the inverse of the switch": it is also shown when some or all buttons are hidden). |
+| `HiddenTreeOrContentToolbar_LeavesACompactMore_WithEveryActionOfThatToolbar` | `TreeMoreButton` Visibility is exactly `{Binding ShowTreeToolbar, Converter={StaticResource InverseBoolToVisibility}}` | **Changes** to `{Binding IsTreeMoreVisible, …BoolToVisibility}` — after the review fix this flag means "tree toolbar collapsed" (switch off or every button hidden); the partial case uses `TreeToolbarMoreButton`. The tree command set now skips the inline More (no Command) and the inline More's menu is checked. |
 | same | `ContentMoreButton` has the condition `ShowContentToolbar = False` | **Changes** to `IsContentMoreVisible = True`; its `IsTrashOpen = False` condition is **kept**. |
 | same | `TreeMoreButton` opens `WorkspaceSelectionMenu`, which contains every `TreeToolbar` command; the content More menu contains every `ContentToolbar` command; `ContentMoreButton` is outside `ContentToolbar`; both have automation names | **Kept unchanged.** This is the regression for the old behaviour: with the whole toolbar off, More is visible and reaches every command. TB-V3 row "switch off" and TG27-C2 assert it at runtime. |
 | `BreadcrumbAndContentActions_ShareOneWrappingRow_AndEveryActionStaysAccessible` | `ContentToolbar.Elements(Button)` (direct children) are exactly the 14 named buttons, each with a tooltip | **Kept** if the buttons stay direct children (separators get per-gap visibility flags only). If the implementation wraps groups in panels, the assertion moves to `Descendants(Button)` with the same ordered list — no other change. |
@@ -490,6 +510,24 @@ P3 items are unchanged.
   `ContentToolbar` / `ContentMoreButton` conditions incl. `IsTrashOpen = False`; the cross-toolbar and always-visible checks extended
   to the new flags). The "whole toolbar off → More with every action" assertions are kept unchanged.
 
+**Review fixes after `180dfcd` (written, not run).**
+
+- **Grouped "Buttons" lists with icons (§3.3).** The catalogue gains each button's `Icon` key (the toolbar button's own `Img.*`
+  image; null for the three text-only buttons), `TreeGroups`, `GroupsOf` and `GroupTitle`. `ToolbarButtonGroup` (new) holds a group's
+  heading and the **same** `ToolbarButtonOption` instances as the flat lists, so accessible names, draft values, "Show all buttons",
+  the disabled state while a switch is off, and Save / Cancel are unchanged. `SettingsWindow.xaml` renders `TreeButtonGroups` /
+  `ContentButtonGroups` through one group template; `IconResourceConverter` (new, App) turns the key into the image from the existing
+  icon dictionary. Regressions: TG27-C3 (template, groups and order, icon equals the toolbar button's image), the dialog test
+  `GroupedLists_…`.
+- **Tree More at the end of a partial toolbar (§3.4 rule 3, §3.4.1).** `TreeToolbarMoreButton` (new) is the last child of
+  `TreeToolbar`, visible only while the toolbar is drawn with a hidden button (`IsTreeToolbarMoreVisible`); `TreeMoreButton` beside
+  search is now visible only while the toolbar is collapsed (`IsTreeMoreVisible` = `WorkspaceToolbarLayout.IsCollapsedMoreVisible`).
+  Both open `WorkspaceSelectionMenu` through the same Click handler pattern. The content toolbar is unchanged. Regressions: TB-V3 (tree
+  rows split, never both, union = the approved matrix), TB-V5 / TB-V6 adjusted, TG27-C2 (both Mores' menu), TG27-C5 (position,
+  bindings, exclusivity, same name / tooltip / keyboard path, flag users), Phase 13A `HiddenTreeOrContentToolbar_…` (tree command set
+  skips the inline More; its menu checked). GUI plan: GT27-3 (partial: one More, at the end of the tree toolbar) and GT27-5 (all
+  hidden: only the More beside search, switch unchanged).
+
 **Deviations from the proposal text (for review).**
 
 1. **Separators stay `Border` elements** (named `ContentSeparatorBeforeItem` / `…Check` / `…Trash`, visibility per gap). They have no
@@ -507,3 +545,5 @@ P3 items are unchanged.
    strip's More. With the tree toolbar collapsed, Settings is reached with the Settings button.
 7. **"Show all buttons"** is disabled while that toolbar's switch is off (its checkboxes are disabled then too), and when nothing in
    that list is hidden.
+8. **Text-only buttons in the Settings lists** (Copy to another project, Move to another project, Open Trash) show no icon, because
+   their toolbar buttons have none; the label column stays aligned by the empty 16 px image.

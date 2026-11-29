@@ -60,7 +60,7 @@ public sealed class WorkspaceToolbarButtonLayoutTests : IDisposable
         toolbar == WorkspaceToolbar.Tree ? area.IsTreeToolbarVisible : area.IsContentToolbarVisible;
 
     private static bool MoreVisible(WorkspaceAreaViewModel area, WorkspaceToolbar toolbar) =>
-        toolbar == WorkspaceToolbar.Tree ? area.IsTreeMoreVisible : area.IsContentMoreVisible;
+        toolbar == WorkspaceToolbar.Tree ? area.IsTreeMoreVisible || area.IsTreeToolbarMoreVisible : area.IsContentMoreVisible; // either tree More
 
     private static ToolbarFlags ButtonFlags(WorkspaceAreaViewModel area, WorkspaceToolbar toolbar) =>
         toolbar == WorkspaceToolbar.Tree ? area.TreeButtonVisible : area.ContentButtonVisible;
@@ -108,7 +108,25 @@ public sealed class WorkspaceToolbarButtonLayoutTests : IDisposable
             _ => (false, true), // all hidden, switch off: collapsed, More stays
         };
         Assert.Equal(expectToolbar, ToolbarVisible(area, toolbar));
-        Assert.Equal(expectMore, MoreVisible(area, toolbar));
+        if (toolbar == WorkspaceToolbar.Tree)
+        {
+            // Review fix: exactly one active tree More — at the end of the toolbar while some buttons are hidden, beside search
+            // while the toolbar is collapsed; none when nothing is hidden.
+            var (expectInline, expectBeside) = state switch
+            {
+                "none hidden" => (false, false),
+                "one hidden" or "all but one hidden" => (true, false),
+                _ => (false, true),
+            };
+            Assert.Equal(expectInline, area.IsTreeToolbarMoreVisible);
+            Assert.Equal(expectBeside, area.IsTreeMoreVisible);
+            Assert.False(area.IsTreeToolbarMoreVisible && area.IsTreeMoreVisible);
+            Assert.Equal(expectMore, area.IsTreeToolbarMoreVisible || area.IsTreeMoreVisible); // together: the approved matrix
+        }
+        else
+        {
+            Assert.Equal(expectMore, MoreVisible(area, toolbar)); // the content toolbar keeps its single More
+        }
         // TB-V1: each button follows its own saved value (the toolbar collapse covers the switch).
         Assert.All(ids, id => Assert.Equal(!hidden.Contains(id), ButtonFlags(area, toolbar)[id]));
         // The other toolbar is untouched.
@@ -127,7 +145,7 @@ public sealed class WorkspaceToolbarButtonLayoutTests : IDisposable
         var area = await Area(null);
 
         Assert.True(area.IsTreeToolbarVisible && area.IsContentToolbarVisible);
-        Assert.False(area.IsTreeMoreVisible || area.IsContentMoreVisible);
+        Assert.False(area.IsTreeMoreVisible || area.IsTreeToolbarMoreVisible || area.IsContentMoreVisible);
         Assert.All(Buttons(WorkspaceToolbar.Tree), b => Assert.True(area.TreeButtonVisible[b.Id]));
         Assert.All(Buttons(WorkspaceToolbar.Content), b => Assert.True(area.ContentButtonVisible[b.Id]));
         Assert.False(area.CustomizeAvailable());
@@ -150,7 +168,8 @@ public sealed class WorkspaceToolbarButtonLayoutTests : IDisposable
         Assert.True(area.MoveCommand.CanExecute(null));
         Assert.True(area.ArchiveProjectCommand.CanExecute(null));
         Assert.True(area.TrashProjectCommand.CanExecute(null));
-        Assert.True(area.IsTreeMoreVisible); // the More menu (WorkspaceSelectionMenu) reaches them all (TG27-C2)
+        Assert.True(area.IsTreeMoreVisible); // collapsed: the More beside search (WorkspaceSelectionMenu) reaches them all (TG27-C2)
+        Assert.False(area.IsTreeToolbarMoreVisible);
     }
 
     // ---- TB-V4: content separators (rule 2) ------------------------------------------------------------------------------------------
@@ -228,7 +247,7 @@ public sealed class WorkspaceToolbarButtonLayoutTests : IDisposable
             var area = await Area(settings); // created on the context: its preferences capture it
             area.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(WorkspaceAreaViewModel.IsTreeMoreVisible))
+                if (e.PropertyName == nameof(WorkspaceAreaViewModel.IsTreeToolbarMoreVisible))
                     notifiedOnContext.TrySetResult(context.IsCurrentThread);
             };
         }, TimeSpan.FromSeconds(20));
@@ -249,12 +268,13 @@ public sealed class WorkspaceToolbarButtonLayoutTests : IDisposable
         var startup = new SettingsService(store, _ => true); // not initialized yet: defaults
         var area = await Area(startup);
         Assert.True(area.TreeButtonVisible["rename"]);
-        Assert.False(area.IsTreeMoreVisible);
+        Assert.False(area.IsTreeMoreVisible || area.IsTreeToolbarMoreVisible);
 
         startup.Initialize(store.LoadOrCreate()); // what MainViewModel.InitializeAsync does
 
         Assert.False(area.TreeButtonVisible["rename"]);
-        Assert.True(area.IsTreeMoreVisible);
+        Assert.True(area.IsTreeToolbarMoreVisible); // one button hidden: the More at the end of the toolbar
+        Assert.False(area.IsTreeMoreVisible);
         Assert.True(area.IsTreeToolbarVisible);
     }
 

@@ -232,6 +232,32 @@
                     off its list stays visible but disabled, keeping the values.
                 -->
                 <StackPanel Visibility="{Binding IsWorkspaceSelected, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel.Resources>
+                        <views:IconResourceConverter x:Key="IconByKey" />
+                        <!--
+                            Phase 27: one group of a "Buttons" list (§2.2) — its heading, then one checkbox per button in toolbar order
+                            with the toolbar button's own icon (no icon for a text-only button). The accessible name, draft value and
+                            enabled state are those of ToolbarButtonOption.
+                        -->
+                        <DataTemplate x:Key="ToolbarButtonGroupTemplate">
+                            <StackPanel Margin="0,6,0,2">
+                                <TextBlock Style="{StaticResource FieldHint}" FontWeight="SemiBold" Text="{Binding Title}" />
+                                <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox Margin="8,3,0,0" IsChecked="{Binding IsShown}" IsEnabled="{Binding IsEnabled}"
+                                                      AutomationProperties.Name="{Binding AutomationName}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Image Style="{StaticResource IconImage}" Source="{Binding Button.Icon, Converter={StaticResource IconByKey}}" />
+                                                    <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding Label}" />
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </StackPanel.Resources>
                     <TextBlock Margin="0,10,0,0" FontSize="16" FontWeight="SemiBold" Text="Workspace" />
                     <TextBlock Style="{StaticResource FieldHint}" Margin="0,6,0,0" TextWrapping="Wrap"
                                Text="Each toolbar, and each button on it, is shown or hidden on its own. Hidden buttons stay in More (⋯), the right-click menus and the keys." />
@@ -241,14 +267,7 @@
                                Text="New Folder, New Project, Rename, Move, Archive, Trash and Remove above the tree. Search and LIBRARY stay." />
                     <Expander Margin="22,4,0,0" Header="Buttons" AutomationProperties.Name="Tree toolbar buttons">
                         <StackPanel Margin="0,4,0,0">
-                            <ItemsControl ItemsSource="{Binding TreeButtons}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Margin="0,3,0,0" Content="{Binding Label}" IsChecked="{Binding IsShown}" IsEnabled="{Binding IsEnabled}"
-                                                  AutomationProperties.Name="{Binding AutomationName}" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding TreeButtonGroups}" ItemTemplate="{StaticResource ToolbarButtonGroupTemplate}" Focusable="False" />
                             <Button Margin="0,8,0,0" HorizontalAlignment="Left" Content="Show all buttons" Command="{Binding ShowAllTreeButtonsCommand}"
                                     AutomationProperties.Name="Show all tree toolbar buttons" />
                         </StackPanel>
@@ -262,14 +281,7 @@
                                Text="New, Open, Edit, Move, Trash, Check and the project's Trash beside the content location. The location stays." />
                     <Expander Margin="22,4,0,0" Header="Buttons" AutomationProperties.Name="Content toolbar buttons">
                         <StackPanel Margin="0,4,0,0">
-                            <ItemsControl ItemsSource="{Binding ContentButtons}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Margin="0,3,0,0" Content="{Binding Label}" IsChecked="{Binding IsShown}" IsEnabled="{Binding IsEnabled}"
-                                                  AutomationProperties.Name="{Binding AutomationName}" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding ContentButtonGroups}" ItemTemplate="{StaticResource ToolbarButtonGroupTemplate}" Focusable="False" />
                             <Button Margin="0,8,0,0" HorizontalAlignment="Left" Content="Show all buttons" Command="{Binding ShowAllContentButtonsCommand}"
                                     AutomationProperties.Name="Show all content toolbar buttons" />
                         </StackPanel>

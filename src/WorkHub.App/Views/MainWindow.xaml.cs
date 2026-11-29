@@ -161,6 +161,9 @@ public partial class MainWindow : Window
 
     private void TreeMoreButton_Click(object sender, RoutedEventArgs e) => ShowButtonMenu(TreeMoreButton);
 
+    /// <summary>Phase 27: the More at the end of the tree toolbar (some tree buttons hidden); the same menu as the one beside search.</summary>
+    private void TreeToolbarMoreButton_Click(object sender, RoutedEventArgs e) => ShowButtonMenu(TreeToolbarMoreButton);
+
     private void ContentMoreButton_Click(object sender, RoutedEventArgs e) => ShowButtonMenu(ContentMoreButton);
 
     private WorkspaceAreaViewModel? _observedWorkspace;

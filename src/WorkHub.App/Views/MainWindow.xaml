@@ -920,6 +920,17 @@
                                     ToolTip="Remove an empty folder (Del). Only the WorkHub folder is removed; nothing on disk is touched.">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.FolderRemove}" />
                             </Button>
+                            <!--
+                                Phase 27 review fix: with some (not all) tree buttons hidden, More (⋯) stands here, after the remaining
+                                buttons, and the More beside search stays hidden. Same WorkspaceSelectionMenu, so every command, its enabled
+                                state and the keyboard (Enter / Space / the menu key) behave as with the other More.
+                            -->
+                            <Button x:Name="TreeToolbarMoreButton" Style="{StaticResource IconPillButton}" Margin="2,2"
+                                    AutomationProperties.Name="More tree actions" ToolTip="Tree actions (some tree toolbar buttons are hidden; change them in Settings → Workspace)"
+                                    Click="TreeToolbarMoreButton_Click" ContextMenu="{StaticResource WorkspaceSelectionMenu}"
+                                    Visibility="{Binding IsTreeToolbarMoreVisible, Converter={StaticResource BoolToVisibility}}">
+                                <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.More}" />
+                            </Button>
                         </WrapPanel>
 
                         <!--
@@ -968,12 +979,13 @@
 
                         <!--
                             Search (Ctrl+F): the results replace the tree while the query is non-empty; Esc clears it. With the tree
-                            toolbar hidden, a compact More (⋯) beside it opens the tree's menu (New Folder, New Project, …). Phase 27
-                            (Q4(a)): More is also shown while any tree button is hidden, with the same full menu.
+                            toolbar hidden, a compact More (⋯) beside it opens the tree's menu (New Folder, New Project, …). Phase 27:
+                            shown only while the tree toolbar is collapsed (switch off, or every tree button hidden); with some buttons
+                            hidden, TreeToolbarMoreButton at the end of the toolbar is used instead.
                         -->
                         <DockPanel DockPanel.Dock="Top">
                             <Button x:Name="TreeMoreButton" DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource IconPillButton}" Margin="0,0,8,4"
-                                    AutomationProperties.Name="More tree actions" ToolTip="Tree actions (some tree toolbar buttons are hidden; change them in Settings → Workspace)"
+                                    AutomationProperties.Name="More tree actions" ToolTip="Tree actions (the tree toolbar is hidden; show it or its buttons in Settings → Workspace)"
                                     Click="TreeMoreButton_Click" ContextMenu="{StaticResource WorkspaceSelectionMenu}"
                                     Visibility="{Binding IsTreeMoreVisible, Converter={StaticResource BoolToVisibility}}">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.More}" />

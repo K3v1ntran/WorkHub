@@ -66,6 +66,8 @@ public sealed class SettingsViewModel : ObservableObject
         ContentButtons = WorkspaceToolbarButtons.Content
             .Select(b => new ToolbarButtonOption(b, opened.IsButtonShown(WorkspaceToolbar.Content, b.Id), _showContentToolbar, OnButtonDraftChanged))
             .ToList();
+        TreeButtonGroups = ToolbarButtonGroup.For(WorkspaceToolbar.Tree, TreeButtons);       // the same options, grouped (§2.2)
+        ContentButtonGroups = ToolbarButtonGroup.For(WorkspaceToolbar.Content, ContentButtons);
         Backups = backups;
         Pages =
         [
@@ -219,6 +221,12 @@ public sealed class SettingsViewModel : ObservableObject
 
     /// <summary>Phase 27 Workspace page: the content toolbar's "Buttons" list (draft; saved with Save).</summary>
     public IReadOnlyList<ToolbarButtonOption> ContentButtons { get; }
+
+    /// <summary>The tree toolbar's "Buttons" list as shown: grouped as in the proposal's §2.2, buttons in toolbar order.</summary>
+    public IReadOnlyList<ToolbarButtonGroup> TreeButtonGroups { get; }
+
+    /// <summary>The content toolbar's "Buttons" list as shown, grouped (Navigate and create, Item, Check, Trash).</summary>
+    public IReadOnlyList<ToolbarButtonGroup> ContentButtonGroups { get; }
 
     /// <summary>"Show all buttons" under the tree toolbar: ticks every tree button in the draft only (Save writes, Cancel discards).</summary>
     public RelayCommand ShowAllTreeButtonsCommand { get; }

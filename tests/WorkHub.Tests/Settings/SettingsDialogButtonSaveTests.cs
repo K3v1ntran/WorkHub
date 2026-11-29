@@ -140,6 +140,36 @@ public sealed class SettingsDialogButtonSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task GroupedLists_FollowTheToolbarGroupsAndOrder_WithTheButtonIcons_AndShareTheDraftOptions()
+    {
+        WriteFile(InitialFile);
+        var (a, recorder) = NewInstance();
+        var dialog = NewDialog(a, []);
+
+        Assert.Equal(["Create", "Edit", "Project lifecycle", "Folder lifecycle"], dialog.TreeButtonGroups.Select(g => g.Title));
+        Assert.Equal(["Navigate and create", "Item", "Check", "Trash"], dialog.ContentButtonGroups.Select(g => g.Title));
+        // Toolbar order across the groups, and the very same option objects as the flat lists (one draft, one save path).
+        Assert.Equal(dialog.TreeButtons, dialog.TreeButtonGroups.SelectMany(g => g.Options));
+        Assert.Equal(dialog.ContentButtons, dialog.ContentButtonGroups.SelectMany(g => g.Options));
+        Assert.Equal(["newFolder", "newProject"], dialog.TreeButtonGroups[0].Options.Select(o => o.Id));
+        Assert.Equal(["check", "checkAll", "stopChecking"], dialog.ContentButtonGroups[2].Options.Select(o => o.Id));
+        // Icons: the toolbar button's own image key; text-only buttons have none.
+        Assert.Equal("Img.FolderAdd", Tree(dialog, "newFolder").Button.Icon);
+        Assert.Equal("Img.FolderRemove", Tree(dialog, "removeFolder").Button.Icon);
+        Assert.Equal("Img.Up", Content(dialog, "up").Button.Icon);
+        Assert.Null(Content(dialog, "copyToProject").Button.Icon);
+        Assert.Null(Content(dialog, "openTrash").Button.Icon);
+
+        dialog.ContentButtonGroups[3].Options.Single().IsShown = false;          // Open Trash, through its group
+        dialog.ShowContentToolbar = false;
+        Assert.All(dialog.ContentButtonGroups.SelectMany(g => g.Options), o => Assert.False(o.IsEnabled));
+        dialog.ShowContentToolbar = true;
+        await dialog.SaveCommand.ExecuteAsync();
+
+        AssertPairs(Assert.Single(recorder.Edits), (WorkspaceToolbar.Content, "openTrash", false));
+    }
+
+    [Fact]
     public void InitialPage_Workspace_OpensTheWorkspacePage()
     {
         WriteFile(InitialFile);

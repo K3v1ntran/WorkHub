@@ -46,7 +46,8 @@ public sealed class Phase27ContractTests
                      ("ContentToolbar", ContentFlag, WorkspaceToolbarButtons.Content),
                  })
         {
-            var buttons = Named(window, toolbarName).Elements(P + "Button").ToList();
+            var buttons = Named(window, toolbarName).Elements(P + "Button")
+                .Where(b => (string?)b.Attribute(X + "Name") != "TreeToolbarMoreButton").ToList();      // the inline More is not a catalogue button
             Assert.Equal(catalogue.Select(b => b.Id), buttons.Select(b => FlagId(b, pattern)));           // no id missing, none extra
             Assert.Equal(catalogue.Select(b => b.Label), buttons.Select(b => (string?)b.Attribute("AutomationProperties.Name")));
         }
@@ -61,7 +62,8 @@ public sealed class Phase27ContractTests
 
         var treeCommands = Commands(Named(window, "TreeToolbar").Elements(P + "Button"));
         Assert.Equal(9, treeCommands.Count);
-        Assert.Equal("{StaticResource WorkspaceSelectionMenu}", (string?)Named(window, "TreeMoreButton").Attribute("ContextMenu"));
+        foreach (var more in new[] { "TreeMoreButton", "TreeToolbarMoreButton" })                // both tree Mores: the same full menu
+            Assert.Equal("{StaticResource WorkspaceSelectionMenu}", (string?)Named(window, more).Attribute("ContextMenu"));
         Assert.Subset(Commands(Keyed(window, "WorkspaceSelectionMenu").Descendants(P + "MenuItem")), treeCommands);
 
         var contentMore = Named(window, "ContentMoreButton");
@@ -85,24 +87,75 @@ public sealed class Phase27ContractTests
     public void TG27_C3_SettingsWorkspacePage_HasANamedCheckboxPerButton_AndShowAllPerToolbar()
     {
         var settings = Xaml(@"Views\SettingsWindow.xaml");
+
+        // Both lists use one group template: a heading, then one checkbox per button with the button's own icon.
+        var template = Keyed(settings, "ToolbarButtonGroupTemplate");
+        Assert.Equal("{Binding Title}", (string?)template.Descendants(P + "TextBlock").First().Attribute("Text"));
+        var options = template.Descendants(P + "ItemsControl").Single();
+        Assert.Equal("{Binding Options}", (string?)options.Attribute("ItemsSource"));
+        var box = options.Descendants(P + "CheckBox").Single();
+        Assert.Equal("{Binding IsShown}", (string?)box.Attribute("IsChecked"));
+        Assert.Equal("{Binding IsEnabled}", (string?)box.Attribute("IsEnabled"));
+        Assert.Equal("{Binding AutomationName}", (string?)box.Attribute("AutomationProperties.Name"));
+        Assert.Equal("{Binding Button.Icon, Converter={StaticResource IconByKey}}", (string?)box.Descendants(P + "Image").Single().Attribute("Source"));
+        Assert.Equal("{Binding Label}", (string?)box.Descendants(P + "TextBlock").Single().Attribute("Text"));
+        Assert.Contains(settings.Descendants(), e => e.Name.LocalName == "IconResourceConverter" && (string?)e.Attribute(X + "Key") == "IconByKey");
+
         foreach (var (list, showAll, name) in new[]
                  {
-                     ("{Binding TreeButtons}", "{Binding ShowAllTreeButtonsCommand}", "Tree toolbar buttons"),
-                     ("{Binding ContentButtons}", "{Binding ShowAllContentButtonsCommand}", "Content toolbar buttons"),
+                     ("{Binding TreeButtonGroups}", "{Binding ShowAllTreeButtonsCommand}", "Tree toolbar buttons"),
+                     ("{Binding ContentButtonGroups}", "{Binding ShowAllContentButtonsCommand}", "Content toolbar buttons"),
                  })
         {
             var items = settings.Descendants(P + "ItemsControl").Single(i => (string?)i.Attribute("ItemsSource") == list);
+            Assert.Equal("{StaticResource ToolbarButtonGroupTemplate}", (string?)items.Attribute("ItemTemplate"));
             var expander = items.Ancestors(P + "Expander").Single();
             Assert.Equal(name, (string?)expander.Attribute("AutomationProperties.Name"));
-            var box = items.Descendants(P + "CheckBox").Single();
-            Assert.Equal("{Binding IsShown}", (string?)box.Attribute("IsChecked"));
-            Assert.Equal("{Binding IsEnabled}", (string?)box.Attribute("IsEnabled"));
-            Assert.Equal("{Binding AutomationName}", (string?)box.Attribute("AutomationProperties.Name"));
             var button = expander.Descendants(P + "Button").Single(b => (string?)b.Attribute("Command") == showAll);
             Assert.Equal("Show all buttons", (string?)button.Attribute("Content"));
         }
+    }
 
-        // The three switches stay (Phase 13A).
+    [Fact]
+    public void TG27_C3_ButtonLists_AreGroupedAsTheToolbars_InToolbarOrder_WithTheToolbarButtonsIcons()
+    {
+        // Groups (§2.2): every group's buttons are contiguous in the catalogue, the groups follow toolbar order, and each group has
+        // a heading.
+        foreach (var toolbar in new[] { WorkspaceToolbar.Tree, WorkspaceToolbar.Content })
+        {
+            var catalogue = WorkspaceToolbarButtons.For(toolbar);
+            var groupsInOrder = catalogue.Select(b => b.Group).Distinct().ToList();
+            Assert.Equal(WorkspaceToolbarButtons.GroupsOf(toolbar), groupsInOrder);
+            Assert.Equal(catalogue.Select(b => b.Id), WorkspaceToolbarButtons.GroupsOf(toolbar).SelectMany(g => catalogue.Where(b => b.Group == g)).Select(b => b.Id));
+            Assert.All(groupsInOrder, g => Assert.False(string.IsNullOrWhiteSpace(WorkspaceToolbarButtons.GroupTitle(g))));
+        }
+        Assert.Equal(["Create", "Edit", "Project lifecycle", "Folder lifecycle"], WorkspaceToolbarButtons.TreeGroups.Select(WorkspaceToolbarButtons.GroupTitle));
+        Assert.Equal(["Navigate and create", "Item", "Check", "Trash"], WorkspaceToolbarButtons.ContentGroups.Select(WorkspaceToolbarButtons.GroupTitle));
+
+        // Icons: the catalogue's icon is exactly the image the toolbar button shows (none for a text-only button), and it exists.
+        var window = Xaml(@"Views\MainWindow.xaml");
+        var icons = Xaml(@"Resources\Icons.xaml").Root!.Elements().Select(e => (string?)e.Attribute(X + "Key")).ToHashSet();
+        foreach (var (toolbarName, pattern, catalogue) in new[]
+                 {
+                     ("TreeToolbar", TreeFlag, WorkspaceToolbarButtons.Tree),
+                     ("ContentToolbar", ContentFlag, WorkspaceToolbarButtons.Content),
+                 })
+        {
+            var byId = Named(window, toolbarName).Elements(P + "Button").Where(b => FlagId(b, pattern) is not null).ToDictionary(b => FlagId(b, pattern)!);
+            foreach (var button in catalogue)
+            {
+                var source = (string?)byId[button.Id].Descendants(P + "Image").FirstOrDefault()?.Attribute("Source");
+                Assert.Equal(source, button.Icon is null ? null : $"{{StaticResource {button.Icon}}}");
+                if (button.Icon is not null)
+                    Assert.Contains(button.Icon, icons);
+            }
+        }
+    }
+
+    [Fact]
+    public void TG27_C3_TheThreeSwitchesStay()
+    {
+        var settings = Xaml(@"Views\SettingsWindow.xaml");
         var switches = settings.Descendants(P + "CheckBox").Select(c => (string?)c.Attribute("AutomationProperties.Name")).ToList();
         Assert.Contains("Show the tree toolbar", switches);
         Assert.Contains("Show the selection toolbar", switches);
@@ -153,10 +206,44 @@ public sealed class Phase27ContractTests
 
         // Only the toolbars and their More bind to the flags.
         var flagUsers = window.Descendants()
-            .Where(e => e.Attributes().Any(a => Regex.IsMatch(a.Value, @"\b(IsTreeToolbarVisible|IsTreeMoreVisible|IsContentToolbarVisible|IsContentMoreVisible)\b")))
+            .Where(e => e.Attributes().Any(a => Regex.IsMatch(a.Value, @"\b(IsTreeToolbarVisible|IsTreeMoreVisible|IsTreeToolbarMoreVisible|IsContentToolbarVisible|IsContentMoreVisible)\b")))
             .Select(e => (string?)e.Attribute(X + "Name") ?? e.Ancestors().Select(a => (string?)a.Attribute(X + "Name")).FirstOrDefault(n => n is not null))
             .Distinct().Order().ToList();
-        Assert.Equal(["ContentMoreButton", "ContentToolbar", "TreeMoreButton", "TreeToolbar"], flagUsers);
+        Assert.Equal(["ContentMoreButton", "ContentToolbar", "TreeMoreButton", "TreeToolbar", "TreeToolbarMoreButton"], flagUsers);
+    }
+
+    [Fact]
+    public void TG27_C5_TreeMore_StandsAtTheEndOfThePartialToolbar_OrBesideSearchWhenCollapsed_NeverBoth()
+    {
+        var window = Xaml(@"Views\MainWindow.xaml");
+        var toolbar = Named(window, "TreeToolbar");
+        var inline = Named(window, "TreeToolbarMoreButton");
+        var beside = Named(window, "TreeMoreButton");
+
+        // Position: the inline More is the last child of the tree toolbar, after every catalogue button; the other stays beside search.
+        Assert.Same(inline, toolbar.Elements().Where(e => !e.Name.LocalName.Contains('.')).Last());
+        Assert.DoesNotContain(beside, toolbar.DescendantsAndSelf());
+        Assert.Equal("{Binding IsTreeToolbarMoreVisible, Converter={StaticResource BoolToVisibility}}", (string?)inline.Attribute("Visibility"));
+        Assert.Equal("{Binding IsTreeMoreVisible, Converter={StaticResource BoolToVisibility}}", (string?)beside.Attribute("Visibility"));
+
+        // The same menu, accessible name and keyboard path (a Button whose Click opens its ContextMenu) at both places.
+        foreach (var more in new[] { inline, beside })
+        {
+            Assert.Equal("{StaticResource WorkspaceSelectionMenu}", (string?)more.Attribute("ContextMenu"));
+            Assert.Equal("More tree actions", (string?)more.Attribute("AutomationProperties.Name"));
+            Assert.False(string.IsNullOrWhiteSpace((string?)more.Attribute("ToolTip")));
+            Assert.Null(more.Attribute("Command"));
+        }
+        var codeBehind = File.ReadAllText(SrcFile(@"WorkHub.App\Views\MainWindow.xaml.cs"));
+        Assert.Equal("TreeToolbarMoreButton_Click", (string?)inline.Attribute("Click"));
+        Assert.Contains("private void TreeToolbarMoreButton_Click(object sender, RoutedEventArgs e) => ShowButtonMenu(TreeToolbarMoreButton);", codeBehind);
+
+        // Never both: the view model's two flags are exclusive by construction (collapsed vs drawn with a hidden button).
+        var layout = File.ReadAllText(SrcFile(@"WorkHub.Core\Settings\WorkspaceToolbarButtons.cs"));
+        Assert.Contains("IsToolbarVisible(settings, toolbar) && WorkspaceToolbarButtons.For(toolbar).Any(b => !settings.IsButtonShown(toolbar, b.Id));", layout);
+        Assert.Contains("public static bool IsCollapsedMoreVisible(WorkspaceUiSettings settings, WorkspaceToolbar toolbar) => !IsToolbarVisible(settings, toolbar);", layout);
+        // The content toolbar keeps its approved single More (Q4(a)).
+        Assert.DoesNotContain(window.Descendants(), e => (string?)e.Attribute(X + "Name") == "ContentToolbarMoreButton");
     }
 
     [Fact]
