@@ -58,6 +58,7 @@ public sealed class ManageTagsViewModel : ObservableObject
     private int _inputVersion;
     private bool _isDeleteMode;
     private TagDeletePreview? _deletePreview;
+    private bool _deletePreviewReading; // Phase 28 (TD-VM2): only the Delete preview read is in flight
     private bool _isRefreshing;
     private bool _refreshFailed;
     private bool _isWriting;
@@ -132,7 +133,10 @@ public sealed class ManageTagsViewModel : ObservableObject
         get => _selected;
         set
         {
-            if (IsBusy || !SetProperty(ref _selected, value))
+            // Phase 28 (TD-VM2, Phase 22 proposal §4): while only a Delete preview is being READ, the user may pick another row; the
+            // change below resets the delete mode (input version + 1), so the late preview is dropped and Confirm stays off until a
+            // preview of the new row is read. Every other busy state (an Apply writing, a rename / merge preview) keeps the row.
+            if ((IsBusy && !_deletePreviewReading) || !SetProperty(ref _selected, value))
                 return;
             ResetChange();
             OnPropertyChanged(nameof(MergeTargets));
@@ -624,6 +628,7 @@ public sealed class ManageTagsViewModel : ObservableObject
         Message = null;
         var version = _inputVersion;
         IsBusy = true;
+        _deletePreviewReading = true;
         try
         {
             var result = await _workspace.PrepareTagDeleteAsync(row.NameKey);
@@ -638,6 +643,7 @@ public sealed class ManageTagsViewModel : ObservableObject
         }
         finally
         {
+            _deletePreviewReading = false;
             IsBusy = false;
         }
     }
