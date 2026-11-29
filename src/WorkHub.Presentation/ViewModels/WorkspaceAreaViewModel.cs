@@ -2605,6 +2605,16 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
         }
 
         ApplyRemovedByRead(outermost);
+        // Phase 28 (B20, Phase 19 proposal R2a-3): this window may still show a node of the chain somewhere else — a Project that was
+        // moved into the marked branch elsewhere keeps its old row under the old parent, outside the outermost cached node's
+        // subtree. The read says every node of the chain is not live, so such a stale row leaves too (same read-derived removal;
+        // rules L and C were checked above for the whole chain).
+        foreach (var id in chain.SkipWhile(id => id != outermost).Skip(1).Distinct())
+        {
+            if (_nodes.ContainsKey(id))
+                ApplyRemovedByRead(id);
+        }
+
         if (notice == ReadNotice.Silent)
             return true; // R2a-2: the Bulk Unarchive keeps the Workspace banner (and the Phase 19 Details it guards)
         BannerMessage = (state.RootType, state.State, state.RootId == nodeId) switch
