@@ -59,6 +59,7 @@ public sealed class ManageTagsViewModel : ObservableObject
     private bool _isDeleteMode;
     private TagDeletePreview? _deletePreview;
     private bool _deletePreviewReading; // Phase 28 (TD-VM2): only the Delete preview read is in flight
+    private bool _isDeleteWriting;      // Phase 28: a Delete everywhere… Apply is writing
     private bool _isRefreshing;
     private bool _refreshFailed;
     private bool _isWriting;
@@ -249,6 +250,22 @@ public sealed class ManageTagsViewModel : ObservableObject
 
     /// <summary>Inline validation of the new name (the editor's rules).</summary>
     public string? NameError { get => _nameError; private set => SetProperty(ref _nameError, value); }
+
+    /// <summary>
+    /// Phase 28: false exactly while a Delete everywhere… Apply is writing (from the Apply call until it returns or throws). The tag
+    /// list binds its <c>IsEnabled</c> to it, so neither the mouse nor the keyboard can move the shown row away from the tag the Apply
+    /// received (the view model refuses that change too). A Delete preview read, Rename / Merge and the post-commit refresh keep
+    /// their existing rules.
+    /// </summary>
+    public bool IsRowSelectionEnabled => !_isDeleteWriting;
+
+    private void SetDeleteWriting(bool value)
+    {
+        if (_isDeleteWriting == value)
+            return;
+        _isDeleteWriting = value;
+        OnPropertyChanged(nameof(IsRowSelectionEnabled));
+    }
 
     /// <summary>True while a preview read or an apply runs.</summary>
     public bool IsBusy
@@ -669,6 +686,7 @@ public sealed class ManageTagsViewModel : ObservableObject
         var committed = false;
         IsBusy = true;
         IsWriting = true; // the window refuses X / Alt+F4 until Apply returns; Close and Esc are disabled by IsBusy
+        SetDeleteWriting(true); // Phase 28: the tag list is disabled while this Apply writes
         try
         {
             result = await _workspace.ApplyTagDeleteAsync(row.NameKey, preview.Token);
@@ -687,6 +705,7 @@ public sealed class ManageTagsViewModel : ObservableObject
             _endWrite(); // released before any refresh (§3.1 step 4)
             if (committed)
                 IsRefreshing = true; // Confirm and every new action stay locked from the commit until the list re-read ends
+            SetDeleteWriting(false); // the write ended: the list follows the existing rules again
             IsWriting = false; // from here the window may close (also during the post-commit re-read, R2a)
             IsBusy = false;
         }

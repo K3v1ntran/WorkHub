@@ -161,6 +161,7 @@ public sealed class ManageTagsDeleteViewModelTests : IDisposable
         var gate = _gated.Hold("prepareTagDelete");
         var preview = vm.PreviewCommand.ExecuteAsync();
         gate.WaitEntered();
+        Assert.True(vm.IsRowSelectionEnabled);                              // Phase 28: a preview READ never locks the list
         vm.SelectedRow = vm.Rows.Single(r => r.NameKey == Infra);          // the user picks another tag while the preview is read
         Assert.Equal(Infra, vm.SelectedRow!.NameKey);                       // Phase 28: the pick is accepted during the preview read
         Assert.Null(vm.DeletePreview);
@@ -186,16 +187,76 @@ public sealed class ManageTagsDeleteViewModelTests : IDisposable
     {
         await SeedAsync();
         var vm = await Previewed();
+        Assert.True(vm.IsRowSelectionEnabled);                              // a valid preview: the list is usable
+        var listReads = _gated.Calls("tagsInUse");
+        var unlockedAt = new List<(bool Writing, int Applies, int ListReads)>();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ManageTagsViewModel.IsRowSelectionEnabled) && vm.IsRowSelectionEnabled)
+                lock (unlockedAt)
+                    unlockedAt.Add((vm.IsWriting, Applies, _gated.Calls("tagsInUse")));
+        };
         var gate = _gated.Hold("applyTagDelete");
         var confirm = vm.ConfirmCommand.ExecuteAsync();
         gate.WaitEntered();
 
+        Assert.False(vm.IsRowSelectionEnabled);                             // Phase 28: the list (mouse and keyboard) is locked while writing
         vm.SelectedRow = vm.Rows.Single(r => r.NameKey == Infra);          // refused: the approved lock while the delete is written
+        Assert.Equal(ClientA, vm.SelectedRow!.NameKey);                     // shown row = the Apply's target
+        Assert.Equal([ClientA], _gated.ApplyTagDeleteCalls.Select(c => c.FromKey).ToList());
+        Assert.False(vm.IsRowSelectionEnabled);
+        Assert.Empty(unlockedAt);
 
-        Assert.Equal(ClientA, vm.SelectedRow!.NameKey);
         gate.Release();
         await confirm;
-        Assert.Equal(1, Applies);
+
+        Assert.Equal([ClientA], _gated.ApplyTagDeleteCalls.Select(c => c.FromKey).ToList()); // exactly one Apply, for clientA
+        Assert.True(vm.IsRowSelectionEnabled);
+        var unlock = Assert.Single(unlockedAt);                             // unlocked once, when the Apply returned:
+        Assert.True(unlock.Writing);                                        // before IsWriting dropped (the same finally) ...
+        Assert.Equal(1, unlock.Applies);
+        Assert.Equal(listReads, unlock.ListReads);                          // ... and before the post-commit list re-read began
+        Assert.Equal(listReads + 1, _gated.Calls("tagsInUse"));            // the re-read then ran as before
+    }
+
+    [Fact]
+    public async Task TD_VM2c_AFailedApply_UnlocksTheListWhenItThrows_AndTheRowIsKept()
+    {
+        await SeedAsync();
+        var vm = await Previewed();
+        var gate = _gated.Hold("applyTagDelete");
+        var confirm = vm.ConfirmCommand.ExecuteAsync();
+        gate.WaitEntered();
+        Assert.False(vm.IsRowSelectionEnabled);
+
+        gate.Fail(new InvalidOperationException("disk"));
+        await confirm;
+
+        Assert.True(vm.IsRowSelectionEnabled);
+        Assert.Equal(ClientA, vm.SelectedRow!.NameKey);
+        Assert.StartsWith("Could not delete the tag.", vm.Message);
+        Assert.False(vm.ChangedAny);
+    }
+
+    [Fact]
+    public async Task TD_VM2d_ARenameApply_KeepsItsExistingListBehaviour()
+    {
+        await SeedAsync();
+        var vm = await Select(Dialog(), Infra);
+        vm.StartRenameCommand.Execute(null);
+        vm.NewName = "Infra2";
+        await vm.PreviewCommand.ExecuteAsync();
+        var gate = _gated.Hold("applyTagChange");
+        var confirm = vm.ConfirmCommand.ExecuteAsync();
+        gate.WaitEntered();
+
+        Assert.True(vm.IsWriting);
+        Assert.True(vm.IsRowSelectionEnabled);                              // Phase 28 locks the list for Delete everywhere… only
+
+        gate.Release();
+        await confirm;
+        Assert.True(vm.IsRowSelectionEnabled);
+        Assert.True(vm.ChangedAny);
     }
 
     [Fact]
