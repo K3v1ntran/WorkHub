@@ -1,4 +1,4 @@
-using WorkHub.Core.Diagnostics;
+﻿using WorkHub.Core.Diagnostics;
 using WorkHub.Core.Workspace;
 using WorkHub.Core.Workspace.Content;
 using WorkHub.Core.Workspace.Search;
@@ -232,7 +232,7 @@ public sealed class WorkspaceSearchViewModelTests : IDisposable
     [Fact]
     public Task V2_V3_InfoTagChips_FollowTheSelection_AndAChipSearchesItsExactDisplayName() => InContext(async () =>
     {
-        var id = (await _other.CreateProjectAsync(null, new ProjectDraft("Portal", ProjectStatus.Active, null, null, null, ["Client A", "Ops"]))).Value!.Id;
+        var id = (await _other.CreateProjectAsync(null, new ProjectDraft("Web shop", ProjectStatus.Active, null, null, null, ["Client A", "Ops"]))).Value!.Id;
         var area = await Area();
         area.SelectedNode = area.Roots.Single(n => n.Id == id);
         await area.CurrentDetailsLoad;
@@ -246,7 +246,9 @@ public sealed class WorkspaceSearchViewModelTests : IDisposable
         Assert.Equal("Client A", area.Search.SearchText);
         Assert.Equal(["CLIENT", "A"], WorkspaceSearchService.Parse(area.Search.SearchText)!.Terms);
         var hit = Assert.Single(area.Search.Results);
-        Assert.Equal("Portal", hit.Name);
+        // Phase 28 triage #5: the name has no letter "A", so no query word hits the Name field (Phase 17 R2-3 / Q2: Name is reported
+        // first whenever it contains a word) and the line names the tag.
+        Assert.Equal("Web shop", hit.Name);
         Assert.Equal("Tag: Client A", hit.MatchText);
 
         area.SearchByTag("Client\u3000A"); // a full-width space splits too

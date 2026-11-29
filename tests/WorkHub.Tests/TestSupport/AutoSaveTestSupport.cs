@@ -74,6 +74,39 @@ internal sealed class MonotonicTestClock : TimeProvider
 
     public void AdvanceTo(double seconds) => AdvanceTo(TimeSpan.FromSeconds(seconds));
 
+    /// <summary>
+    /// Phase 28: as <see cref="AdvanceTo(TimeSpan)"/>, and runs <paramref name="afterEachTimer"/> right after each timer fires, with the
+    /// clock still at that timer's due time (for example to run what the timer posted to a dispatcher-like context).
+    /// </summary>
+    public void AdvanceTo(TimeSpan target, Action afterEachTimer)
+    {
+        while (FireNext(target))
+            afterEachTimer();
+    }
+
+    /// <summary>Fires the earliest timer due at or before <paramref name="target"/>; false (clock moved to the target) when none is.</summary>
+    private bool FireNext(TimeSpan target)
+    {
+        ClockTimer? next;
+        lock (_gate)
+        {
+            next = _timers.Where(t => t.DueAt is { } at && at <= target.Ticks).OrderBy(t => t.DueAt).FirstOrDefault();
+            if (next is null)
+            {
+                if (target.Ticks > _ticks)
+                    _ticks = target.Ticks;
+                return false;
+            }
+
+            if (next.DueAt!.Value > _ticks)
+                _ticks = next.DueAt.Value;
+            next.DueAt = null; // one-shot
+        }
+
+        next.Fire();
+        return true;
+    }
+
     private sealed class ClockTimer(MonotonicTestClock owner, TimerCallback callback, object? state) : ITimer
     {
         public long? DueAt { get; set; }

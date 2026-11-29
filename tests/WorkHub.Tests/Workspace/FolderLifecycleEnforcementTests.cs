@@ -76,6 +76,12 @@ public sealed class FolderLifecycleEnforcementTests : IDisposable
         ["UnarchiveFolder"] = (Rule.LiveOnly, W(nameof(IWorkspaceStore.UnarchiveFolderAsync)), async (t, x) => (await t._workspace.ClearFolderAsync(x.ArchivedFolder, FolderLifecycleKind.Archive)).Outcome == FolderClearOutcome.Cleared),
         ["RestoreFolder"] = (Rule.LiveOnly, W(nameof(IWorkspaceStore.RestoreFolderAsync)), async (t, x) => (await t._workspace.ClearFolderAsync(x.TrashedFolder, FolderLifecycleKind.Trash)).Outcome == FolderClearOutcome.Cleared),
         ["UndoFolder"] = (Rule.LiveOnly, W(nameof(IWorkspaceStore.UndoFolderLifecycleAsync)), async (t, x) => (await t._workspace.UndoFolderLifecycleAsync(x.FolderArchiveEvent)).Outcome == FolderClearOutcome.Cleared),
+        // Phase 28 (triage #3): the two approved bulk writes. Phase 19 location-bound Archive of P in its confirmed place D: refused
+        // (LocationNotLive) when the confirmed place's chain is archived or trashed (Phase 19 proposal R2-2, §4.3).
+        ["ArchiveProjectInPlace"] = (Rule.LiveOnly, W(nameof(IWorkspaceStore.ArchiveProjectInPlaceAsync)), async (t, x) => (await t._workspace.ArchiveProjectInPlaceAsync(new BulkArchiveTarget(x.P, x.D))).Outcome == BulkArchiveOutcome.Archived),
+        // Phase 20 serial-bound Unarchive of the archived Project below D: refused (ParentArchived / ParentTrashed) unless the parent
+        // chain is live, like the single Unarchive (Phase 20 proposal §4.3.2).
+        ["UnarchiveProjectBound"] = (Rule.LiveOnly, W(nameof(IWorkspaceStore.UnarchiveProjectBoundAsync)), async (t, x) => (await t._workspace.UnarchiveProjectBoundAsync(new BulkUnarchiveTarget(x.ArchivedProject, x.ProjectArchiveEvent.Serial), ProjectStatus.Active)).Outcome == BulkUnarchiveOutcome.Unarchived),
         // IProjectContentStore: content writes (D11: allowed under an archived ancestor).
         ["ContentCreateFolder"] = (Rule.NotTrashed, C(nameof(IProjectContentStore.CreateFolderAsync)), async (t, x) => (await t._content.CreateFolderAsync(x.P, null, "New folder")).Succeeded),
         ["ContentRenameFolder"] = (Rule.NotTrashed, C(nameof(IProjectContentStore.RenameFolderAsync)), async (t, x) => (await t._content.RenameFolderAsync(x.ContentFolder, "Renamed")).Succeeded),
@@ -158,7 +164,7 @@ public sealed class FolderLifecycleEnforcementTests : IDisposable
         var covered = Cases.Values.Select(c => c.Method).Distinct().Order(StringComparer.Ordinal).ToList();
 
         Assert.Equal(writes, covered);
-        Assert.Equal(31, writes.Count); // 18 Workspace writes (Move has a source and a destination case; Phase 21 ApplyTagChange; Phase 22 ApplyTagDelete) and 13 content writes (Phase 15 CrossProject: source and target cases)
+        Assert.Equal(33, writes.Count); // 20 Workspace writes (Move has a source and a destination case; Phase 19 ArchiveProjectInPlace; Phase 20 UnarchiveProjectBound; Phase 21 ApplyTagChange; Phase 22 ApplyTagDelete) and 13 content writes (Phase 15 CrossProject: source and target cases)
     }
 
     private async Task<bool> CrossProject(CrossProjectRequest request)

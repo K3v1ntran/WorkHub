@@ -162,11 +162,40 @@ public sealed class ManageTagsDeleteViewModelTests : IDisposable
         var preview = vm.PreviewCommand.ExecuteAsync();
         gate.WaitEntered();
         vm.SelectedRow = vm.Rows.Single(r => r.NameKey == Infra);          // the user picks another tag while the preview is read
+        Assert.Equal(Infra, vm.SelectedRow!.NameKey);                       // Phase 28: the pick is accepted during the preview read
+        Assert.Null(vm.DeletePreview);
+        Assert.False(vm.ConfirmCommand.CanExecute(null));
         gate.Release();
         await preview;
 
         Assert.Null(vm.DeletePreview);
         Assert.False(vm.CanConfirm);
+        Assert.Equal(Infra, vm.SelectedRow!.NameKey);                       // shown row = the row a new preview would target
+        Assert.False(vm.IsDeleteMode);                                      // the old delete was left; a new one starts from the new row
+
+        vm.StartDeleteCommand.Execute(null);                                // a valid preview of the new row enables Confirm again
+        await vm.PreviewCommand.ExecuteAsync();
+        Assert.True(vm.DeletePreview!.Matches(Infra));
+        Assert.Equal((2, 0), (vm.DeletePreview.Deleted, vm.DeletePreview.Trashed));
+        Assert.True(vm.CanConfirm);
+        Assert.Equal(0, Applies);
+    }
+
+    [Fact]
+    public async Task TD_VM2b_WhileTheApplyWrites_TheRowCannotBeChanged()
+    {
+        await SeedAsync();
+        var vm = await Previewed();
+        var gate = _gated.Hold("applyTagDelete");
+        var confirm = vm.ConfirmCommand.ExecuteAsync();
+        gate.WaitEntered();
+
+        vm.SelectedRow = vm.Rows.Single(r => r.NameKey == Infra);          // refused: the approved lock while the delete is written
+
+        Assert.Equal(ClientA, vm.SelectedRow!.NameKey);
+        gate.Release();
+        await confirm;
+        Assert.Equal(1, Applies);
     }
 
     [Fact]

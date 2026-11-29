@@ -25,6 +25,7 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
     private readonly MonotonicTestClock _clock = new();
     private readonly QueuedSynchronizationContext _queue = new();
     private readonly IDisposable _installed;
+    private IDisposable? _methodContext;
     private readonly ScriptedSaves _saves;
     private int _closeRequests;
 
@@ -45,24 +46,45 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
 
     public void Dispose()
     {
+        _methodContext?.Dispose();
         _installed.Dispose();
         _root.Dispose();
     }
 
     private NoteEditorViewModel Editing(string title = "Notes", string content = "agenda", long revision = 5, bool autoSave = true)
     {
+        // Phase 28 (triage #16–#22): xUnit runs the test method under its own AsyncTestSyncContext, which replaces the context
+        // installed by the constructor; an editor created here captured that one, so its posted evaluations and the completion of
+        // a held write ran on other threads, racing the assertions. The queue is installed on the test thread right before the
+        // editor is created, so the editor captures it and every continuation runs only when the test runs the queue.
+        _methodContext ??= _queue.Install();
         var note = new ProjectNote(101, _alpha, null, title, content, revision, _clock.GetUtcNow(), _clock.GetUtcNow());
         _saves.Reset(note);
         var editor = NoteEditorViewModel.ForEdit(_content, _dialogs, note, "Alpha", _clock, autoSave);
+        Assert.Same(_queue, SynchronizationContext.Current);
         editor.CloseRequested += (_, _) => _closeRequests++;
         return editor;
     }
 
-    /// <summary>Moves the clock to <paramref name="seconds"/> and runs everything posted to the editor's context.</summary>
+    /// <summary>
+    /// Moves the clock to <paramref name="seconds"/>. Every timer that becomes due on the way fires with the clock at its own due time,
+    /// and what it posts to the editor's context runs at that time, as a dispatcher would run it (Phase 28: the 47 s write of A4 is
+    /// made at 47 s, not when the test next looks).
+    /// </summary>
     private void At(double seconds)
     {
-        _clock.AdvanceTo(seconds);
+        _clock.AdvanceTo(TimeSpan.FromSeconds(seconds), () => _queue.RunAll());
         _queue.RunAll();
+    }
+
+    /// <summary>
+    /// Releases the held write and runs the editor's context until that write's completion has been applied (its continuation is
+    /// posted to the editor's context, not run on the releasing call). A synchronization point on the queue, not a sleep.
+    /// </summary>
+    private void ReleaseHeldWrite(NoteEditorViewModel editor)
+    {
+        _saves.ReleaseHeld();
+        _queue.RunUntil(() => !editor.IsAutoSaving, TimeSpan.FromSeconds(10));
     }
 
     private static TimeSpan S(double seconds) => TimeSpan.FromSeconds(seconds);
@@ -190,8 +212,7 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
         Assert.Single(_saves.Calls);
         Assert.Equal(S(50), _clock.Now);
 
-        _saves.ReleaseHeld();                                    // W1 returns revision r+1
-        _queue.RunAll();                                         // completion and queued callbacks, clock NOT advanced
+        ReleaseHeldWrite(editor);                                    // W1 returns revision r+1
         Assert.Equal(S(50), _clock.Now);
 
         Assert.Equal(2, _saves.Calls.Count);
@@ -249,8 +270,7 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
         At(9);
         editor.Content = "s";                           // back to the in-flight snapshot: marks cleared
         At(10);
-        _saves.ReleaseHeld();                           // W1 returns the stored note "s"
-        _queue.RunAll();
+        ReleaseHeldWrite(editor);                           // W1 returns the stored note "s"
 
         Assert.Single(_saves.Calls);
         Assert.False(editor.IsDirty);
@@ -285,8 +305,7 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
         At(3);
         editor.Content = "AB";                          // during W1 (t = 3)
         Assert.False(editor.IsReadOnly);
-        _saves.ReleaseHeld();
-        _queue.RunAll();
+        ReleaseHeldWrite(editor);
 
         Assert.Equal("AB", editor.Content);             // never replaced by the automatic write
         Assert.True(editor.IsDirty);                    // "B" is not stored yet
@@ -311,8 +330,7 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
         At(40);                                         // timers come due meanwhile
         Assert.Single(_saves.Calls);
 
-        _saves.ReleaseHeld();
-        _queue.RunAll();
+        ReleaseHeldWrite(editor);
 
         Assert.Equal(2, _saves.Calls.Count);
         Assert.Equal(("ab", 6L), (_saves.Calls[1].Content, _saves.Calls[1].ExpectedRevision));
@@ -484,8 +502,7 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
         Assert.Single(_saves.Calls);
         Assert.Equal(0, _dialogs.UnsavedChangesPrompts);
 
-        _saves.ReleaseHeld();
-        _queue.RunAll();
+        ReleaseHeldWrite(editor);
 
         Assert.Equal(1, _dialogs.UnsavedChangesPrompts);           // exactly one prompt
         Assert.Equal(NoteEditorState.Prompting, stateDuringPrompt);
@@ -513,8 +530,7 @@ public sealed class NoteEditorAutoSaveTests : IDisposable
         editor.RequestClose();
         Assert.Single(_saves.Calls);
 
-        _saves.ReleaseHeld();
-        _queue.RunAll();
+        ReleaseHeldWrite(editor);
 
         Assert.Equal(1, _dialogs.UnsavedChangesPrompts);
         Assert.Equal(2, _saves.Calls.Count);

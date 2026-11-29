@@ -506,6 +506,7 @@ public sealed class TagRenameStoreTests : IDisposable
 
         var saved = await _a.UpdateProjectAsync(_p[1], new ProjectDraft(details.Name, details.Status, null, "O2", null, ["clientA", "Extra"]));
         Assert.True(saved.Succeeded, saved.Error);
-        Assert.Equal(["clientA", "Extra"], saved.Value!.Tags.Select(t => t.Name).Order(StringComparer.Ordinal));
+        // Ordinal order: "Extra" (0x45) precedes "clientA" (0x63) — the same correction as c1e92c2 (Phase 28 triage #4).
+        Assert.Equal(["Extra", "clientA"], saved.Value!.Tags.Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 }

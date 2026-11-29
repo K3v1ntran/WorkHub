@@ -659,20 +659,34 @@ public sealed class BulkUnarchiveViewModelTests : IDisposable
     {
         var w = await MakeWorld(expandF: false);
         var area = w.Area;
+        // Phase 28 (triage #10): selecting a tree node closes the Archived panel (Phase 12; README "Back (or selecting a tree node)
+        // returns to it"), and the modal checklist leaves no way to select while it is open — the Phase 20 R2a-1 guard then refused
+        // the batch (0 writes). So the selected A2 row is made BEFORE the panel opens: A2 is shown and selected while live, then
+        // archived again by the other window (this window keeps showing the row, unaware), and the checklist lists it with that
+        // later serial. The panel stays open in the same visit until the post-confirmation guard.
+        area.CloseArchivedCommand.Execute(null);
+        await _other.UnarchiveProjectAsync(w.A[1], ProjectStatus.Completed);
+        await Expand(area, Node(area.Roots, "F")); // F's first load shows A2 (a lazy load: read-update stamp)
+        area.SelectedNode = OnceUnder(area, w.A[1], w.F);
+        await Archive(w.A[1]); // the other window, serial 2
+        await OpenArchived(area);
+        await Settle(area);
+        Assert.Equal(w.A[1], area.SelectedNode!.Id);
+        _treeStore.ResetCalls();
         Confirm(ProjectStatus.Active, ["A1", "A2", "A4"], _ =>
         {
             Other(_other.UnarchiveProjectAsync(w.A[1], ProjectStatus.Completed));
-            _dialogs.WaitModal(Expand(area, Node(area.Roots, "F")), ModalTimeout); // F's first load shows A2 (before the batch)
-            area.SelectedNode = OnceUnder(area, w.A[1], w.F);
             Other(_other.MoveAsync(w.A[1], w.G));
         });
 
         await Run(area);
         await Settle(area);
 
+        Assert.True(area.IsArchivedOpen);
+        Assert.Equal(3, _treeStore.Calls("unarchiveBound")); // the batch ran: A1 Unarchived, A2 NotArchived, A4 Unarchived
         Assert.Null(area.SelectedNode);
         Assert.Empty(Placements(area, w.A[1]));
-        Assert.Equal(1, _treeStore.Calls(GatedWorkspaceStore.Children(w.F)));
+        Assert.Equal(0, _treeStore.Calls(GatedWorkspaceStore.Children(w.F))); // F was loaded before the batch, and is not reloaded
         Assert.Equal(1, _treeStore.Calls("nodeState"));
         Assert.Equal(0, area.ConfirmationsStarted);
         var g = Node(area.Roots, "G");
@@ -866,6 +880,13 @@ public sealed class BulkUnarchiveViewModelTests : IDisposable
         var t = await Project("T", w.F); // a live Project in F, shown after a reload of the tree
         await area.ReplaceByReadAsync(t);
         var tRow = OnceUnder(area, t, w.F);
+        // Phase 28 (triage #12): T is selected BEFORE the panel opens (selecting a tree node closes it, Phase 12), so the
+        // confirmation meets an open panel in the same visit and only the taken slot can refuse the batch (Phase 20 R2a-1).
+        area.CloseArchivedCommand.Execute(null);
+        area.SelectedNode = tRow;
+        await OpenArchived(area);
+        await Settle(area);
+        Assert.Same(tRow, area.SelectedNode);
         _treeStore.ResetCalls();
         var noticeChanges = new List<string?>();
         area.Archived.PropertyChanged += (_, e) =>
@@ -878,13 +899,14 @@ public sealed class BulkUnarchiveViewModelTests : IDisposable
         Confirm(ProjectStatus.Active, ["A1", "A2", "A4"], _ =>
         {
             archiveGate = _treeStore.Hold("archiveProject");
-            area.SelectedNode = tRow;
             archive = area.ArchiveProjectCommand.ExecuteAsync(); // takes the slot; its store call is held
             archiveGate.WaitEntered();
             Assert.True(area.IsLifecycleBusy);
+            Assert.True(area.IsArchivedOpen); // the visit that opened the dialog is still valid
         });
 
         await Run(area); // step 3: the dialog confirmed while the Archive holds the slot
+        Assert.True(area.IsArchivedOpen); // refused by the slot alone: the panel is open in the same visit
         Assert.True(area.IsLifecycleBusy); // still the Archive's
         Assert.Equal(0, _treeStore.Calls("unarchiveBound"));
         Assert.Empty(noticeChanges); // no progress, Notice or Details from the bulk request
@@ -1008,17 +1030,26 @@ public sealed class BulkUnarchiveViewModelTests : IDisposable
     {
         var w = await MakeWorld(expandF: false);
         var area = w.Area;
+        // Phase 28 (triage #11): the selection is made before the panel opens, as in BU6i (selecting a tree node closes the panel).
+        area.CloseArchivedCommand.Execute(null);
+        await _other.UnarchiveProjectAsync(w.A[2], ProjectStatus.Completed);
+        await Expand(area, Node(area.Roots, "F"));
+        area.SelectedNode = OnceUnder(area, w.A[2], w.F);
+        await Archive(w.A[2]); // the other window, serial 2
+        await OpenArchived(area);
+        await Settle(area);
+        Assert.Equal(w.A[2], area.SelectedNode!.Id);
+        _treeStore.ResetCalls();
         Confirm(ProjectStatus.Active, ["A1", "A3", "A4"], _ =>
         {
             Other(_other.UnarchiveProjectAsync(w.A[2], ProjectStatus.Completed));
-            _dialogs.WaitModal(Expand(area, Node(area.Roots, "F")), ModalTimeout);
-            area.SelectedNode = OnceUnder(area, w.A[2], w.F);
             Other(_other.TrashProjectAsync(w.A[2]));
         });
 
         await Run(area);
         await Settle(area);
 
+        Assert.True(area.IsArchivedOpen);
         Assert.Null(area.SelectedNode);
         Assert.Empty(Placements(area, w.A[2]));
         Assert.Equal(3, _treeStore.Calls("unarchiveBound"));

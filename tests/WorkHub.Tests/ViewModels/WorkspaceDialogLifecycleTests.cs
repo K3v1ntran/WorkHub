@@ -235,7 +235,7 @@ public sealed class WorkspaceDialogLifecycleTests : IDisposable
             Assert.Equal((ProjectStatus.Completed, "done"), (shown.Status, shown.Description));
         else
             Assert.Equal((ProjectStatus.Planning, (string?)null), (shown.Status, shown.Description));
-        Assert.Equal(stored, shown);
+        ProjectDetailsAssert.EqualByValue(stored, shown); // Phase 28 triage #8, #9
     }
 
     [Theory]

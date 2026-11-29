@@ -80,7 +80,7 @@ public sealed class WorkspaceServiceTests : IDisposable
         Assert.Equal(details.ProjectId, updated.Value!.ProjectId);
         Assert.Equal(("新製品開発", ProjectStatus.OnHold, (string?)null, (string?)null, "鈴木"),
             (updated.Value.Name, updated.Value.Status, updated.Value.Description, updated.Value.Owner, updated.Value.ProjectManager));
-        Assert.Equal(updated.Value, await _workspace.GetProjectAsync(details.NodeId));
+        ProjectDetailsAssert.EqualByValue(updated.Value, await _workspace.GetProjectAsync(details.NodeId)); // Phase 28 triage #6
         Assert.Equal("新製品開発".ToUpperInvariant(), Scalar($"SELECT NameKey FROM WorkspaceNodes WHERE Id = {details.NodeId};"));
     }
 

@@ -171,10 +171,15 @@ public sealed class WorkspaceViewModelTests : IDisposable
         var members = typeof(WorkspaceAreaViewModel).GetProperties().Select(p => p.Name).ToList();
 
         // Phase 8 adds Project Trash and empty-folder removal (Delete = Del key); Phase 12 adds single-Project Archive with its
-        // panel (bulk Archive is deferred, A9); Phase 13 adds single-Folder Archive and Trash of a subtree. Tags stay deferred.
-        Assert.Equal(["ArchiveFolderCommand", "ArchiveProjectCommand", "Archived", "CloseArchivedCommand", "IsArchivedOpen", "OpenArchivedCommand"],
+        // panel; Phase 13 adds single-Folder Archive and Trash of a subtree. Phase 28 (triage #2) adds the members of later
+        // approved phases: Phase 17 tag chips in Info, Phase 19 Bulk Archive (commands and Details), Phase 21 Manage tags.
+        // Still deferred: permanent delete (Purge) and Links / Notes on the area itself.
+        Assert.Equal(["ArchiveFolderCommand", "ArchiveProjectCommand", "ArchiveProjectsInFolderCommand", "ArchiveTopLevelProjectsCommand", "Archived",
+                "CloseArchivedCommand", "IsArchivedOpen", "LastBulkArchiveDetails", "OpenArchivedCommand", "ShowBulkArchiveDetailsCommand"],
             members.Where(m => m.Contains("Archive")).Order(StringComparer.Ordinal));
-        Assert.DoesNotContain(members, m => m.Contains("Tag") || m.Contains("Link") || m.Contains("Note") || m.Contains("Purge") || m.Contains("Bulk"));
+        Assert.Equal(["HasSelectedProjectTags", "IsBulkDetailsAvailable", "LastBulkArchiveDetails", "ManageTagsCommand", "SelectedProjectTags", "ShowBulkArchiveDetailsCommand"],
+            members.Where(m => m.Contains("Tag") || m.Contains("Bulk")).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(members, m => m.Contains("Link") || m.Contains("Note") || m.Contains("Purge"));
         Assert.DoesNotContain(members, m => m.Contains("Delete") && m != nameof(WorkspaceAreaViewModel.DeleteCommand));
         Assert.DoesNotContain(ProjectEditorViewModel.ForCreate(_workspace, null, null).Statuses, s => s.Status == ProjectStatus.Archived);
     }
@@ -279,7 +284,7 @@ public sealed class WorkspaceViewModelTests : IDisposable
             (area.SelectedProject!.Name, area.SelectedProject.Status, area.SelectedProject.Description, area.SelectedProject.ProjectManager));
         Assert.Equal("On Hold", area.SelectedProjectStatus);
         Assert.Equal("Alpha 2", Node(area.Roots, "Alpha 2").Name);
-        Assert.Equal(area.SelectedProject, await _seed.GetProjectAsync(id));
+        ProjectDetailsAssert.EqualByValue(area.SelectedProject, await _seed.GetProjectAsync(id)); // Phase 28 triage #7
     }
 
     [Fact]

@@ -420,6 +420,15 @@ public sealed class Phase13AUiContractTests
     [Fact]
     public void NewShortcuts_DoNotCollideWithExistingBindings()
     {
+        // The Phase 13A shortcuts are handled by the main window (code-behind below), so a collision can only happen with a
+        // KeyBinding of the main window itself. A modal dialog has its own key scope: Phase 28 (triage #1) keeps the approved
+        // Ctrl+A = "tick all" of the Bulk Archive checklist (Phase 19 proposal :271 / G3) and of the Bulk Unarchive checklist
+        // (Phase 20 proposal :227 / GU3; README "Archive projects…" / "Unarchive projects…") as the only approved per-dialog
+        // bindings, and still refuses any other binding of Ctrl+I / A / T.
+        var approvedDialogBindings = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "BulkArchiveWindow.xaml|A|{Binding SelectAllCommand}", "BulkUnarchiveWindow.xaml|A|{Binding SelectAllCommand}",
+        };
         var xamlFiles = Directory.GetFiles(AppFile("Views"), "*.xaml");
         foreach (var file in xamlFiles)
         {
@@ -428,9 +437,14 @@ public sealed class Phase13AUiContractTests
             {
                 var key = (string?)binding.Attribute("Key");
                 var modifiers = (string?)binding.Attribute("Modifiers") ?? string.Empty;
-                Assert.False(modifiers.Contains("Control") && key is "I" or "A" or "T", $"{Path.GetFileName(file)}: Ctrl+{key} is already bound");
+                var approved = approvedDialogBindings.Contains($"{Path.GetFileName(file)}|{key}|{(string?)binding.Attribute("Command")}");
+                Assert.False(modifiers.Contains("Control") && (key is "I" or "A" or "T") && !approved, $"{Path.GetFileName(file)}: Ctrl+{key} is already bound");
             }
         }
+
+        foreach (var dialog in new[] { @"Views\BulkArchiveWindow.xaml", @"Views\BulkUnarchiveWindow.xaml" })
+            Assert.Contains(XDocument.Load(AppFile(dialog)).Descendants(P + "KeyBinding"),
+                b => (string?)b.Attribute("Key") == "A" && (string?)b.Attribute("Command") == "{Binding SelectAllCommand}");
 
         var codeBehind = File.ReadAllText(AppFile(@"Views\MainWindow.xaml.cs"));
         Assert.Equal(1, CountOf(codeBehind, "Key.I,"));
