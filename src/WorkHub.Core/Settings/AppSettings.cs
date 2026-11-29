@@ -70,12 +70,7 @@ public sealed class AppSettings
                 Height = Ui.Window.Height,
                 IsMaximized = Ui.Window.IsMaximized,
             },
-            Workspace = new WorkspaceUiSettings
-            {
-                ShowTreeToolbar = Ui.Workspace.ShowTreeToolbar,
-                ShowSelectionToolbar = Ui.Workspace.ShowSelectionToolbar,
-                ShowContentToolbar = Ui.Workspace.ShowContentToolbar,
-            },
+            Workspace = Ui.Workspace.Clone(), // Phase 27: the per-button preferences too
             Notes = new NotesUiSettings { AutoSave = Ui.Notes.AutoSave },
         },
     };
@@ -251,6 +246,66 @@ public sealed class WorkspaceUiSettings
         WorkspaceToolbar.Content => ShowContentToolbar,
         _ => throw new ArgumentOutOfRangeException(nameof(toolbar)),
     };
+
+    private Dictionary<string, bool>? _treeButtons;
+    private Dictionary<string, bool>? _contentButtons;
+
+    /// <summary>
+    /// Phase 27: per-button preferences of the tree toolbar (<c>ui.workspace.treeButtons.&lt;id&gt;</c>, ids read case-insensitively).
+    /// A missing object or id means shown; null when the file has no such object, and then nothing is written for it (a new
+    /// profile never gets the object). Ids this build does not know are kept. Written only through
+    /// <see cref="SettingsEdit.Buttons"/>; a wrong value type makes the file unreadable, like every other member.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("treeButtons")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, bool>? TreeButtons
+    {
+        get => _treeButtons;
+        set => _treeButtons = CaseInsensitiveCopy(value);
+    }
+
+    /// <summary>Phase 27: per-button preferences of the content toolbar (<c>ui.workspace.contentButtons.&lt;id&gt;</c>); as <see cref="TreeButtons"/>.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("contentButtons")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, bool>? ContentButtons
+    {
+        get => _contentButtons;
+        set => _contentButtons = CaseInsensitiveCopy(value);
+    }
+
+    /// <summary>
+    /// Phase 27: the saved value of one button (missing = shown). It does not include the toolbar switch: the button is drawn
+    /// only when its toolbar is drawn as well (<see cref="WorkspaceToolbarLayout"/>).
+    /// </summary>
+    public bool IsButtonShown(WorkspaceToolbar toolbar, string id)
+    {
+        var buttons = toolbar switch
+        {
+            WorkspaceToolbar.Tree => _treeButtons,
+            WorkspaceToolbar.Content => _contentButtons,
+            _ => throw new ArgumentOutOfRangeException(nameof(toolbar), toolbar, "Only the tree and content toolbars have customizable buttons."),
+        };
+        return buttons is null || !buttons.TryGetValue(id, out var shown) || shown;
+    }
+
+    public WorkspaceUiSettings Clone() => new()
+    {
+        ShowTreeToolbar = ShowTreeToolbar,
+        ShowSelectionToolbar = ShowSelectionToolbar,
+        ShowContentToolbar = ShowContentToolbar,
+        TreeButtons = _treeButtons,
+        ContentButtons = _contentButtons,
+    };
+
+    private static Dictionary<string, bool>? CaseInsensitiveCopy(Dictionary<string, bool>? source)
+    {
+        if (source is null)
+            return null;
+        var copy = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, shown) in source)
+            copy[id] = shown;
+        return copy;
+    }
 }
 
 /// <summary>The three independently hideable Workspace toolbars.</summary>

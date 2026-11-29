@@ -862,55 +862,61 @@
 
                     <!-- Tree -->
                     <DockPanel Grid.Row="1" Grid.Column="0">
-                        <!-- The tree toolbar (Settings → Workspace → "Show the tree toolbar"). Right-click: hide only this toolbar. -->
+                        <!--
+                            The tree toolbar (Settings → Workspace → "Show the tree toolbar"). Right-click: hide only this toolbar, or
+                            customize its buttons in Settings. Phase 27: each button follows its own saved value (TreeButtonVisible[id]);
+                            the toolbar is drawn only while its switch is on and at least one button is shown (§3.4.1).
+                        -->
                         <WrapPanel x:Name="TreeToolbar" DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,8,8,6" AutomationProperties.Name="Tree toolbar"
-                                   Background="Transparent" Visibility="{Binding ShowTreeToolbar, Converter={StaticResource BoolToVisibility}}">
+                                   Background="Transparent" Visibility="{Binding IsTreeToolbarVisible, Converter={StaticResource BoolToVisibility}}">
                             <WrapPanel.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="Hide tree toolbar" Command="{Binding Preferences.HideTreeToolbarCommand}" />
+                                    <MenuItem Header="Customize buttons…" Command="{Binding Preferences.CustomizeButtonsCommand}" AutomationProperties.Name="Customize buttons" />
                                 </ContextMenu>
                             </WrapPanel.ContextMenu>
                             <Button Style="{StaticResource PillButton}" Command="{Binding NewFolderCommand}"
+                                    Visibility="{Binding TreeButtonVisible[newFolder], Converter={StaticResource BoolToVisibility}}"
                                     AutomationProperties.Name="New Folder" ToolTip="New folder (a WorkHub reference only)" Margin="2,2">
                                 <StackPanel Orientation="Horizontal">
                                     <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.FolderAdd}" />
                                     <TextBlock Margin="6,0,0,0" Text="Folder" />
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource PillButton}" Command="{Binding NewProjectCommand}"
+                            <Button Style="{StaticResource PillButton}" Command="{Binding NewProjectCommand}" Visibility="{Binding TreeButtonVisible[newProject], Converter={StaticResource BoolToVisibility}}"
                                     AutomationProperties.Name="New Project" ToolTip="New project" Margin="2,2">
                                 <StackPanel Orientation="Horizontal">
                                     <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.ProjectAdd}" />
                                     <TextBlock Margin="6,0,0,0" Text="Project" />
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource IconPillButton}" Command="{Binding RenameCommand}" AutomationProperties.Name="Rename" ToolTip="Rename (F2)" Margin="2,2">
+                            <Button Style="{StaticResource IconPillButton}" Command="{Binding RenameCommand}" Visibility="{Binding TreeButtonVisible[rename], Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Rename" ToolTip="Rename (F2)" Margin="2,2">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Rename}" />
                             </Button>
-                            <Button Style="{StaticResource IconPillButton}" Command="{Binding MoveCommand}" AutomationProperties.Name="Move to" ToolTip="Move to…" Margin="2,2">
+                            <Button Style="{StaticResource IconPillButton}" Command="{Binding MoveCommand}" Visibility="{Binding TreeButtonVisible[moveTo], Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Move to" ToolTip="Move to…" Margin="2,2">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Move}" />
                             </Button>
                             <Button Style="{StaticResource IconPillButton}"
-                                    Command="{Binding ArchiveProjectCommand}" AutomationProperties.Name="Archive project" Margin="2,2"
+                                    Command="{Binding ArchiveProjectCommand}" Visibility="{Binding TreeButtonVisible[archiveProject], Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Archive project" Margin="2,2"
                                     ToolTip="Archive the project: it leaves the tree and is listed under Archived projects. Its content stays with it; nothing on disk is touched.">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Archive}" />
                             </Button>
                             <Button Style="{StaticResource IconPillButton}"
-                                    Command="{Binding TrashProjectCommand}" AutomationProperties.Name="Move project to Trash" Margin="2,2"
+                                    Command="{Binding TrashProjectCommand}" Visibility="{Binding TreeButtonVisible[trashProject], Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Move project to Trash" Margin="2,2"
                                     ToolTip="Move the project to the Trash (Del). Its content stays with it; nothing on disk is touched.">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Trash}" />
                             </Button>
                             <Button Style="{StaticResource IconPillButton}"
-                                    Command="{Binding ArchiveFolderCommand}" AutomationProperties.Name="Archive folder" Margin="2,2"
+                                    Command="{Binding ArchiveFolderCommand}" Visibility="{Binding TreeButtonVisible[archiveFolder], Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Archive folder" Margin="2,2"
                                     ToolTip="Archive the folder and everything in it: it leaves the tree and is listed under Archived. Nothing on disk is touched.">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Archive}" />
                             </Button>
                             <Button Style="{StaticResource IconPillButton}"
-                                    Command="{Binding TrashFolderCommand}" AutomationProperties.Name="Move folder to Trash" Margin="2,2"
+                                    Command="{Binding TrashFolderCommand}" Visibility="{Binding TreeButtonVisible[trashFolder], Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Move folder to Trash" Margin="2,2"
                                     ToolTip="Move the folder and everything in it to the Trash (Del on a non-empty folder). Nothing on disk is touched.">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Trash}" />
                             </Button>
-                            <Button Style="{StaticResource IconPillButton}" Command="{Binding RemoveFolderCommand}" AutomationProperties.Name="Remove empty folder" Margin="2,2"
+                            <Button Style="{StaticResource IconPillButton}" Command="{Binding RemoveFolderCommand}" Visibility="{Binding TreeButtonVisible[removeFolder], Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Remove empty folder" Margin="2,2"
                                     ToolTip="Remove an empty folder (Del). Only the WorkHub folder is removed; nothing on disk is touched.">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.FolderRemove}" />
                             </Button>
@@ -962,13 +968,14 @@
 
                         <!--
                             Search (Ctrl+F): the results replace the tree while the query is non-empty; Esc clears it. With the tree
-                            toolbar hidden, a compact More (⋯) beside it opens the tree's menu (New Folder, New Project, …).
+                            toolbar hidden, a compact More (⋯) beside it opens the tree's menu (New Folder, New Project, …). Phase 27
+                            (Q4(a)): More is also shown while any tree button is hidden, with the same full menu.
                         -->
                         <DockPanel DockPanel.Dock="Top">
                             <Button x:Name="TreeMoreButton" DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource IconPillButton}" Margin="0,0,8,4"
-                                    AutomationProperties.Name="More tree actions" ToolTip="Tree actions (the tree toolbar is hidden; show it in Settings → Workspace)"
+                                    AutomationProperties.Name="More tree actions" ToolTip="Tree actions (some tree toolbar buttons are hidden; change them in Settings → Workspace)"
                                     Click="TreeMoreButton_Click" ContextMenu="{StaticResource WorkspaceSelectionMenu}"
-                                    Visibility="{Binding ShowTreeToolbar, Converter={StaticResource InverseBoolToVisibility}}">
+                                    Visibility="{Binding IsTreeMoreVisible, Converter={StaticResource BoolToVisibility}}">
                                 <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.More}" />
                             </Button>
                             <StackPanel Margin="8,0,8,4" DataContext="{Binding Search}"
@@ -1530,6 +1537,8 @@
                                 <ContextMenu>
                                     <MenuItem Header="Show content toolbar" Command="{Binding PlacementTarget.Tag.Preferences.ShowContentToolbarCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                     <MenuItem Header="Hide content toolbar" Command="{Binding PlacementTarget.Tag.Preferences.HideContentToolbarCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    <MenuItem Header="Customize buttons…" AutomationProperties.Name="Customize buttons"
+                                              Command="{Binding PlacementTarget.Tag.Preferences.CustomizeButtonsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                 </ContextMenu>
                             </Border.ContextMenu>
                             <WrapPanel x:Name="ContentHeaderRow">
@@ -1556,7 +1565,12 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <!-- The content toolbar (Settings → Workspace → "Show the content toolbar"); not shown in the project Trash. -->
+                                <!--
+                                    The content toolbar (Settings → Workspace → "Show the content toolbar"); not shown in the project Trash.
+                                    Phase 27: each button follows its own saved value (ContentButtonVisible[id]); the toolbar is drawn only
+                                    while its switch is on and at least one button is shown; a separator stands before a group only when
+                                    that group and an earlier one are visible (exactly one between consecutive visible groups, §3.4 rule 2).
+                                -->
                                 <WrapPanel x:Name="ContentToolbar" Margin="0,1" AutomationProperties.Name="Content toolbar">
                                     <WrapPanel.Style>
                                         <Style TargetType="WrapPanel">
@@ -1565,67 +1579,70 @@
                                                 <MultiDataTrigger>
                                                     <MultiDataTrigger.Conditions>
                                                         <Condition Binding="{Binding IsTrashOpen}" Value="False" />
-                                                        <Condition Binding="{Binding DataContext.ShowContentToolbar, ElementName=WorkspaceTree}" Value="True" />
+                                                        <Condition Binding="{Binding DataContext.IsContentToolbarVisible, ElementName=WorkspaceTree}" Value="True" />
                                                     </MultiDataTrigger.Conditions>
                                                     <Setter Property="Visibility" Value="Visible" />
                                                 </MultiDataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </WrapPanel.Style>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding GoUpCommand}" AutomationProperties.Name="Up one level" ToolTip="Up one level (Backspace)">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding GoUpCommand}" Visibility="{Binding DataContext.ContentButtonVisible[up], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Up one level" ToolTip="Up one level (Backspace)">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Up}" />
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewFolderCommand}" AutomationProperties.Name="New content folder" ToolTip="New folder (a WorkHub reference only)">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewFolderCommand}" Visibility="{Binding DataContext.ContentButtonVisible[newFolder], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="New content folder" ToolTip="New folder (a WorkHub reference only)">
                                         <StackPanel Orientation="Horizontal">
                                             <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.FolderAdd}" />
                                             <TextBlock Margin="6,0,0,0" Text="Folder" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewLinkCommand}" AutomationProperties.Name="New link" ToolTip="New link to a folder, file or web page">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewLinkCommand}" Visibility="{Binding DataContext.ContentButtonVisible[newLink], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="New link" ToolTip="New link to a folder, file or web page">
                                         <StackPanel Orientation="Horizontal">
                                             <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.LinkAdd}" />
                                             <TextBlock Margin="6,0,0,0" Text="Link" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewNoteCommand}" AutomationProperties.Name="New note" ToolTip="New plain-text note">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewNoteCommand}" Visibility="{Binding DataContext.ContentButtonVisible[newNote], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="New note" ToolTip="New plain-text note">
                                         <StackPanel Orientation="Horizontal">
                                             <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.NoteAdd}" />
                                             <TextBlock Margin="6,0,0,0" Text="Note" />
                                         </StackPanel>
                                     </Button>
-                                    <Border Width="1" Margin="4,5" Background="{StaticResource Brush.Border}" />
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenCommand}" AutomationProperties.Name="Open" ToolTip="Open (Enter)">
+                                    <Border x:Name="ContentSeparatorBeforeItem" Width="1" Margin="4,5" Background="{StaticResource Brush.Border}" Visibility="{Binding DataContext.ContentSeparatorBefore[item], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenCommand}" Visibility="{Binding DataContext.ContentButtonVisible[open], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Open" ToolTip="Open (Enter)">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Open}" />
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding EditCommand}" AutomationProperties.Name="Edit content item" ToolTip="Edit… — rename folder / edit link / edit note (F2)">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding EditCommand}" Visibility="{Binding DataContext.ContentButtonVisible[edit], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Edit content item" ToolTip="Edit… — rename folder / edit link / edit note (F2)">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Edit}" />
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding MoveCommand}" AutomationProperties.Name="Move content item" ToolTip="Move to… — within this project">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding MoveCommand}" Visibility="{Binding DataContext.ContentButtonVisible[move], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Move content item" ToolTip="Move to… — within this project">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Move}" />
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding CopyToProjectCommand}" AutomationProperties.Name="Copy to another project" ToolTip="Copy to another project…" Content="Copy to project…" />
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding MoveToProjectCommand}" AutomationProperties.Name="Move to another project" ToolTip="Move to another project… — the original goes to this project's Trash" Content="Move to project…" />
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding MoveToTrashCommand}" AutomationProperties.Name="Move to Trash" ToolTip="Move to the Trash (Del). Files on disk are not touched.">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding CopyToProjectCommand}" Visibility="{Binding DataContext.ContentButtonVisible[copyToProject], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Copy to another project" ToolTip="Copy to another project…" Content="Copy to project…" />
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding MoveToProjectCommand}" Visibility="{Binding DataContext.ContentButtonVisible[moveToProject], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Move to another project" ToolTip="Move to another project… — the original goes to this project's Trash" Content="Move to project…" />
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding MoveToTrashCommand}" Visibility="{Binding DataContext.ContentButtonVisible[moveToTrash], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Move to Trash" ToolTip="Move to the Trash (Del). Files on disk are not touched.">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Trash}" />
                                     </Button>
-                                    <Border Width="1" Margin="4,5" Background="{StaticResource Brush.Border}" />
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding CheckCommand}" AutomationProperties.Name="Check link" ToolTip="Check — whether the selected link's folder or file can be found">
+                                    <Border x:Name="ContentSeparatorBeforeCheck" Width="1" Margin="4,5" Background="{StaticResource Brush.Border}" Visibility="{Binding DataContext.ContentSeparatorBefore[check], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding CheckCommand}" Visibility="{Binding DataContext.ContentButtonVisible[check], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Check link" ToolTip="Check — whether the selected link's folder or file can be found">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Check}" />
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding CheckAllCommand}" AutomationProperties.Name="Check all links" ToolTip="Check all — every link in this folder">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding CheckAllCommand}" Visibility="{Binding DataContext.ContentButtonVisible[checkAll], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Check all links" ToolTip="Check all — every link in this folder">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.CheckAll}" />
                                     </Button>
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding StopCheckingCommand}" AutomationProperties.Name="Stop checking" ToolTip="Stop checking">
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding StopCheckingCommand}" Visibility="{Binding DataContext.ContentButtonVisible[stopChecking], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Stop checking" ToolTip="Stop checking">
                                         <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Stop}" />
                                     </Button>
-                                    <Border Width="1" Margin="4,5" Background="{StaticResource Brush.Border}" />
-                                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenTrashCommand}" AutomationProperties.Name="Open Trash" ToolTip="This project's Trash" Content="{Binding TrashButtonText}"
+                                    <Border x:Name="ContentSeparatorBeforeTrash" Width="1" Margin="4,5" Background="{StaticResource Brush.Border}" Visibility="{Binding DataContext.ContentSeparatorBefore[trash], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenTrashCommand}" Visibility="{Binding DataContext.ContentButtonVisible[openTrash], ElementName=WorkspaceTree, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Open Trash" ToolTip="This project's Trash" Content="{Binding TrashButtonText}"
                                             AutomationProperties.AutomationId="OpenTrash" />
                                 </WrapPanel>
 
-                                <!-- The content toolbar hidden: one compact More (⋯) with every content action, including Up and Trash. -->
+                                <!--
+                                    The content toolbar hidden: one compact More (⋯) with every content action, including Up and Trash.
+                                    Phase 27 (Q4(a)): also shown while any content button is hidden (never while the project Trash is open).
+                                -->
                                 <Button x:Name="ContentMoreButton" Margin="0,1"
-                                        AutomationProperties.Name="More content actions" ToolTip="Content actions (the content toolbar is hidden)"
+                                        AutomationProperties.Name="More content actions" ToolTip="Content actions (some content toolbar buttons are hidden; change them in Settings → Workspace)"
                                         Click="ContentMoreButton_Click" Tag="{Binding DataContext, ElementName=WorkspaceTree}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource IconPillButton}">
@@ -1634,7 +1651,7 @@
                                                 <MultiDataTrigger>
                                                     <MultiDataTrigger.Conditions>
                                                         <Condition Binding="{Binding IsTrashOpen}" Value="False" />
-                                                        <Condition Binding="{Binding DataContext.ShowContentToolbar, ElementName=WorkspaceTree}" Value="False" />
+                                                        <Condition Binding="{Binding DataContext.IsContentMoreVisible, ElementName=WorkspaceTree}" Value="True" />
                                                     </MultiDataTrigger.Conditions>
                                                     <Setter Property="Visibility" Value="Visible" />
                                                 </MultiDataTrigger>
@@ -1662,6 +1679,8 @@
                                             <Separator />
                                             <MenuItem Header="{Binding TrashButtonText}" Command="{Binding OpenTrashCommand}"><MenuItem.Icon><Image Style="{StaticResource IconImage}" Source="{StaticResource Img.Trash}" /></MenuItem.Icon></MenuItem>
                                             <MenuItem Header="Show content toolbar" Command="{Binding PlacementTarget.Tag.Preferences.ShowContentToolbarCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            <MenuItem Header="Customize buttons…" AutomationProperties.Name="Customize buttons"
+                                                      Command="{Binding PlacementTarget.Tag.Preferences.CustomizeButtonsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                         </ContextMenu>
                                     </Button.ContextMenu>
                                     <Image Style="{StaticResource IconImage}" Source="{StaticResource Img.More}" />

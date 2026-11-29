@@ -343,9 +343,15 @@ public sealed class RepositoryAreaViewModel : ObservableObject
             _dialogs.CopyToClipboard(target.Target!);
     }
 
-    private async Task OpenSettingsAsync(SettingsSection? section)
+    /// <summary>
+    /// Phase 27 (Q3(a)): "Customize buttons…" in the Workspace toolbar menus opens Settings on the Workspace page. Same dialog,
+    /// Save and Cancel rules as the Settings button.
+    /// </summary>
+    public Task OpenWorkspaceSettingsAsync() => OpenSettingsAsync(null, SettingsPage.Workspace);
+
+    private async Task OpenSettingsAsync(SettingsSection? section, SettingsPage? page = null)
     {
-        var viewModel = new SettingsViewModel(_settings, _systems, _legacyImport, _dialogs, _detectTortoise, section ?? SettingsSection.Svn, _backups?.Invoke());
+        var viewModel = new SettingsViewModel(_settings, _systems, _legacyImport, _dialogs, _detectTortoise, section ?? SettingsSection.Svn, _backups?.Invoke(), page);
         await viewModel.LoadUsageAsync();
         if (_dialogs.ShowSettings(viewModel))
             ClearBanner();

@@ -65,6 +65,13 @@ public sealed record SettingsEdit
     /// <summary>The Workspace toolbar preferences to change (each non-null member is written on its own).</summary>
     public WorkspaceToolbarChanges? Toolbars { get; init; }
 
+    /// <summary>
+    /// Phase 27: the per-button toolbar preferences to change. Only <c>ui.workspace.treeButtons.&lt;id&gt;</c> /
+    /// <c>contentButtons.&lt;id&gt;</c> of the named pairs are written (the objects are created when missing); other ids, unknown ids
+    /// and every other member keep their on-disk values. Null or empty = not written.
+    /// </summary>
+    public WorkspaceButtonChanges? Buttons { get; init; }
+
     /// <summary>Phase 16: the window placement and start tab saved when the main window closes.</summary>
     public UiStateChanges? Ui { get; init; }
 

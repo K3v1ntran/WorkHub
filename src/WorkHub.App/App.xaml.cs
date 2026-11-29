@@ -64,6 +64,8 @@ public partial class App : Application
         var navigation = new RepositoryNavigationViewModel(repository, owner);
         var workspace = new WorkspaceAreaViewModel(services.Workspace, dialogs, services.Log, services.ProjectContent, services.LinkChecker, services.WorkspaceSearch,
             settings: services.Settings);
+        if (workspace.Preferences is { } preferences)
+            preferences.OpenWorkspaceSettings = repository.OpenWorkspaceSettingsAsync; // Phase 27: "Customize buttons…"
 
         var viewModel = main = new MainViewModel(services.Initializer, services.Settings, navigation, workspace, services.Log, services.RestoreOwner, lifetime, dialogs, Backups)
         {

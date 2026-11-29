@@ -168,6 +168,14 @@ public sealed class JsonSettingsStore(string settingsFile, TimeProvider? time = 
             if (toolbars.Content is { } content)
                 workspace["showContentToolbar"] = content;
         }
+        if (edit.Buttons is { IsEmpty: false } buttons)
+        {
+            // Phase 27 (§3.5): only the named pairs; the case-insensitive document replaces an existing member of any casing
+            // instead of adding a second one, and other ids (known or not) keep their values.
+            var workspace = Child(Child(root, "ui"), "workspace");
+            foreach (var (key, show) in buttons.Changes)
+                Child(workspace, key.Toolbar == WorkspaceToolbar.Tree ? "treeButtons" : "contentButtons")[key.Id] = show;
+        }
         if (edit.Ui is { } ui)
         {
             // Phase 16: only these members; unknown members inside ui.window keep their values.

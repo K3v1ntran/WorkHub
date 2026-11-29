@@ -81,7 +81,8 @@ public sealed class SettingsService(ISettingsStore store, Func<string, bool>? fi
     /// before, this explicit save may replace an unreadable settings file (a copy of it is kept).
     /// </summary>
     /// <param name="notesAutoSave">Phase 18: "Save notes automatically" when the user changed it in the dialog; null = not written.</param>
-    public async Task<SettingsSaveResult> SaveRepositoryAsync(RepositorySettings draft, RepositoryUsage usage, WorkspaceToolbarChanges? toolbars = null, bool? notesAutoSave = null)
+    /// <param name="buttons">Phase 27: the per-button toolbar preferences the user changed in the dialog; null or empty = not written.</param>
+    public async Task<SettingsSaveResult> SaveRepositoryAsync(RepositorySettings draft, RepositoryUsage usage, WorkspaceToolbarChanges? toolbars = null, bool? notesAutoSave = null, WorkspaceButtonChanges? buttons = null)
     {
         var trimmed = draft.Trimmed();
         var issues = await Task.Run(() => RepositorySettingsValidator.Validate(trimmed, usage, _fileExists));
@@ -93,6 +94,7 @@ public sealed class SettingsService(ISettingsStore store, Func<string, bool>? fi
             {
                 Repository = trimmed,
                 Toolbars = toolbars is { IsEmpty: false } ? toolbars : null,
+                Buttons = buttons is { IsEmpty: false } ? buttons : null,
                 NotesAutoSave = notesAutoSave,
                 AllowReplacingUnreadableFile = true,
             },
@@ -112,13 +114,15 @@ public sealed class SettingsService(ISettingsStore store, Func<string, bool>? fi
     /// are set in <paramref name="toolbars"/> and, when not null, <c>ui.notes.autosave</c>, in <b>one</b> merge/commit. No
     /// Repository value is sent, so every member the dialog did not change (Repository, other toolbars, autosave, unknown
     /// members) keeps the value on disk at commit time. The dialog passes <paramref name="allowReplacingUnreadableFile"/> = true,
-    /// as its Repository save does.
+    /// as its Repository save does. Phase 27: <paramref name="buttons"/> (the per-button preferences the user changed) join the
+    /// same commit.
     /// </summary>
-    public Task<SettingsSaveResult> SaveUiPreferencesAsync(WorkspaceToolbarChanges? toolbars, bool? notesAutoSave, bool allowReplacingUnreadableFile = false) =>
+    public Task<SettingsSaveResult> SaveUiPreferencesAsync(WorkspaceToolbarChanges? toolbars, bool? notesAutoSave, bool allowReplacingUnreadableFile = false, WorkspaceButtonChanges? buttons = null) =>
         CommitAsync(
             new SettingsEdit
             {
                 Toolbars = toolbars is { IsEmpty: false } ? toolbars : null,
+                Buttons = buttons is { IsEmpty: false } ? buttons : null,
                 NotesAutoSave = notesAutoSave,
                 AllowReplacingUnreadableFile = allowReplacingUnreadableFile,
             },

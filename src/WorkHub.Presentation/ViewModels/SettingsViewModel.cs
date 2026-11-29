@@ -42,7 +42,8 @@ public sealed class SettingsViewModel : ObservableObject
         IDialogService dialogs,
         Func<string?> detectTortoise,
         SettingsSection initialSection = SettingsSection.Svn,
-        BackupsViewModel? backups = null)
+        BackupsViewModel? backups = null,
+        SettingsPage? initialPage = null)
     {
         _settings = settings;
         _systems = systems;
@@ -58,6 +59,13 @@ public sealed class SettingsViewModel : ObservableObject
             ShowContentToolbar = _showContentToolbar = opened.ShowContentToolbar,
         };
         _openedNotesAutoSave = _saveNotesAutomatically = settings.Current.Ui.Notes.AutoSave;
+        // Phase 27: one draft checkbox per catalogue button, with the value the dialog opened with as its baseline.
+        TreeButtons = WorkspaceToolbarButtons.Tree
+            .Select(b => new ToolbarButtonOption(b, opened.IsButtonShown(WorkspaceToolbar.Tree, b.Id), _showTreeToolbar, OnButtonDraftChanged))
+            .ToList();
+        ContentButtons = WorkspaceToolbarButtons.Content
+            .Select(b => new ToolbarButtonOption(b, opened.IsButtonShown(WorkspaceToolbar.Content, b.Id), _showContentToolbar, OnButtonDraftChanged))
+            .ToList();
         Backups = backups;
         Pages =
         [
@@ -67,7 +75,7 @@ public sealed class SettingsViewModel : ObservableObject
             new SettingsPageItem(SettingsPage.LegacyImport, "Import Legacy XML", "DATA"),
             .. backups is null ? Array.Empty<SettingsPageItem>() : [new SettingsPageItem(SettingsPage.Backups, "Backups", "DATA")],
         ];
-        _selectedPage = PageFor(initialSection);
+        _selectedPage = initialPage is { } page && Pages.FirstOrDefault(p => p.Page == page) is { } item ? item : PageFor(initialSection);
         LegacyImport = new LegacyImportViewModel(legacyImport, dialogs, () => !_isSaving);
         LegacyImport.PropertyChanged += (_, e) =>
         {
@@ -82,6 +90,8 @@ public sealed class SettingsViewModel : ObservableObject
         CancelCommand = new RelayCommand(() => CloseRequested?.Invoke(this, false), () => CanClose);
         BrowseTortoiseCommand = new RelayCommand(BrowseTortoise);
         DetectTortoiseCommand = new RelayCommand(DetectTortoise);
+        ShowAllTreeButtonsCommand = new RelayCommand(() => ShowAll(TreeButtons), () => _showTreeToolbar && TreeButtons.Any(b => !b.IsShown));
+        ShowAllContentButtonsCommand = new RelayCommand(() => ShowAll(ContentButtons), () => _showContentToolbar && ContentButtons.Any(b => !b.IsShown));
         Refresh();
     }
 
@@ -157,7 +167,12 @@ public sealed class SettingsViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _showTreeToolbar, value))
+            {
                 SaveError = null;
+                foreach (var option in TreeButtons)
+                    option.IsEnabled = value; // Phase 27: disabled, value kept
+                ShowAllTreeButtonsCommand.RaiseCanExecuteChanged();
+            }
         }
     }
 
@@ -179,7 +194,12 @@ public sealed class SettingsViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _showContentToolbar, value))
+            {
                 SaveError = null;
+                foreach (var option in ContentButtons)
+                    option.IsEnabled = value;
+                ShowAllContentButtonsCommand.RaiseCanExecuteChanged();
+            }
         }
     }
 
@@ -193,6 +213,40 @@ public sealed class SettingsViewModel : ObservableObject
         Selection = _showSelectionToolbar != _openedToolbars.ShowSelectionToolbar ? _showSelectionToolbar : null,
         Content = _showContentToolbar != _openedToolbars.ShowContentToolbar ? _showContentToolbar : null,
     };
+
+    /// <summary>Phase 27 Workspace page: the tree toolbar's "Buttons" list (draft; saved with Save).</summary>
+    public IReadOnlyList<ToolbarButtonOption> TreeButtons { get; }
+
+    /// <summary>Phase 27 Workspace page: the content toolbar's "Buttons" list (draft; saved with Save).</summary>
+    public IReadOnlyList<ToolbarButtonOption> ContentButtons { get; }
+
+    /// <summary>"Show all buttons" under the tree toolbar: ticks every tree button in the draft only (Save writes, Cancel discards).</summary>
+    public RelayCommand ShowAllTreeButtonsCommand { get; }
+
+    /// <summary>"Show all buttons" under the content toolbar (draft only).</summary>
+    public RelayCommand ShowAllContentButtonsCommand { get; }
+
+    /// <summary>
+    /// Phase 27 (§3.5): the button values to save — only the pairs the user changed against the values the dialog opened with,
+    /// never against the settings at save time, so a button another WorkHub saved meanwhile is not written back.
+    /// </summary>
+    internal WorkspaceButtonChanges ChangedButtons => new(
+        TreeButtons.Concat(ContentButtons)
+            .Where(b => b.IsChanged)
+            .Select(b => new KeyValuePair<WorkspaceButtonKey, bool>(new WorkspaceButtonKey(b.Button.Toolbar, b.Id), b.IsShown)));
+
+    private static void ShowAll(IEnumerable<ToolbarButtonOption> options)
+    {
+        foreach (var option in options)
+            option.IsShown = true;
+    }
+
+    private void OnButtonDraftChanged()
+    {
+        SaveError = null;
+        ShowAllTreeButtonsCommand?.RaiseCanExecuteChanged();
+        ShowAllContentButtonsCommand?.RaiseCanExecuteChanged();
+    }
 
     /// <summary>
     /// Phase 18 Workspace page: "Save notes automatically" (draft; saved with Save; default off). Note editors opened after the
@@ -323,24 +377,25 @@ public sealed class SettingsViewModel : ObservableObject
     /// Phase 18: the only change in this dialog is "Save notes automatically" (a case of <see cref="IsRepositoryEdited"/> = false,
     /// which saves through <see cref="SettingsService.SaveUiPreferencesAsync"/>).
     /// </summary>
-    internal bool ChangesOnlyNotesAutoSave => ChangedNotesAutoSave is not null && ChangedToolbars.IsEmpty && !IsRepositoryEdited;
+    internal bool ChangesOnlyNotesAutoSave => ChangedNotesAutoSave is not null && ChangedToolbars.IsEmpty && ChangedButtons.IsEmpty && !IsRepositoryEdited;
 
     private async Task SaveAsync()
     {
         SaveError = null;
         SettingsSaveResult result;
-        // Without a Repository edit, Save sends no Repository draft: only the toolbar values and autosave the user changed, in
+        // Without a Repository edit, Save sends no Repository draft: only the toolbar / button values and autosave the user changed, in
         // one commit, so values another WorkHub saved after this dialog opened (Repository, other toolbars, autosave) are kept.
         var uiOnly = !IsRepositoryEdited;
         var toolbars = ChangedToolbars;
         var notesAutoSave = ChangedNotesAutoSave;
+        var buttons = ChangedButtons; // Phase 27: only the pairs changed in this dialog
         // While Save runs, Import cannot start: a successful Save closes the window, which must not happen mid-import.
         SetSaving(true);
         try
         {
             result = uiOnly
-                ? await _settings.SaveUiPreferencesAsync(toolbars, notesAutoSave, allowReplacingUnreadableFile: true)
-                : await _settings.SaveRepositoryAsync(_draft, _usage, toolbars, notesAutoSave);
+                ? await _settings.SaveUiPreferencesAsync(toolbars, notesAutoSave, allowReplacingUnreadableFile: true, buttons: buttons)
+                : await _settings.SaveRepositoryAsync(_draft, _usage, toolbars, notesAutoSave, buttons);
         }
         finally
         {
@@ -396,7 +451,7 @@ public sealed class SettingsViewModel : ObservableObject
             case UnsavedChangesChoice.Discard:
                 return true;
             case UnsavedChangesChoice.Save:
-                var result = await _settings.SaveRepositoryAsync(_draft, _usage, ChangedToolbars, ChangedNotesAutoSave);
+                var result = await _settings.SaveRepositoryAsync(_draft, _usage, ChangedToolbars, ChangedNotesAutoSave, ChangedButtons);
                 if (result.Saved)
                     return true;
                 Issues = result.Issues;

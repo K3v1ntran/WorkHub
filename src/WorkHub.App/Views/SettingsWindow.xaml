@@ -227,17 +227,32 @@
 
                 <!--
                     Phase 13A Workspace page: one checkbox per toolbar, each saved on its own (with Save, like every page). A
-                    hidden toolbar is always restored here.
+                    hidden toolbar is always restored here. Phase 27: under the tree and content switches a collapsible "Buttons"
+                    list with one checkbox per button (draft; Save writes only what changed, Cancel discards). While a switch is
+                    off its list stays visible but disabled, keeping the values.
                 -->
                 <StackPanel Visibility="{Binding IsWorkspaceSelected, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Margin="0,10,0,0" FontSize="16" FontWeight="SemiBold" Text="Workspace" />
                     <TextBlock Style="{StaticResource FieldHint}" Margin="0,6,0,0" TextWrapping="Wrap"
-                               Text="Each toolbar is shown or hidden on its own. When one is hidden, its actions stay in More (⋯), the right-click menus and the keys." />
+                               Text="Each toolbar, and each button on it, is shown or hidden on its own. Hidden buttons stay in More (⋯), the right-click menus and the keys." />
                     <CheckBox Margin="0,14,0,0" Content="Show the tree toolbar" IsChecked="{Binding ShowTreeToolbar}"
                               AutomationProperties.Name="Show the tree toolbar" />
                     <TextBlock Style="{StaticResource FieldHint}" Margin="22,3,0,0"
                                Text="New Folder, New Project, Rename, Move, Archive, Trash and Remove above the tree. Search and LIBRARY stay." />
-                    <CheckBox Margin="0,12,0,0" Content="Show the selection toolbar" IsChecked="{Binding ShowSelectionToolbar}"
+                    <Expander Margin="22,4,0,0" Header="Buttons" AutomationProperties.Name="Tree toolbar buttons">
+                        <StackPanel Margin="0,4,0,0">
+                            <ItemsControl ItemsSource="{Binding TreeButtons}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Margin="0,3,0,0" Content="{Binding Label}" IsChecked="{Binding IsShown}" IsEnabled="{Binding IsEnabled}"
+                                                  AutomationProperties.Name="{Binding AutomationName}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Margin="0,8,0,0" HorizontalAlignment="Left" Content="Show all buttons" Command="{Binding ShowAllTreeButtonsCommand}"
+                                    AutomationProperties.Name="Show all tree toolbar buttons" />
+                        </StackPanel>
+                    </Expander>                    <CheckBox Margin="0,12,0,0" Content="Show the selection toolbar" IsChecked="{Binding ShowSelectionToolbar}"
                               AutomationProperties.Name="Show the selection toolbar" />
                     <TextBlock Style="{StaticResource FieldHint}" Margin="22,3,0,0"
                                Text="Edit, Move, Archive and Trash beside the selected project or folder. Status, dates, Info and More stay." />
@@ -245,7 +260,20 @@
                               AutomationProperties.Name="Show the content toolbar" />
                     <TextBlock Style="{StaticResource FieldHint}" Margin="22,3,0,0"
                                Text="New, Open, Edit, Move, Trash, Check and the project's Trash beside the content location. The location stays." />
-                    <!-- Phase 18: opt-in note autosave (off by default); note editors opened after Save use it. -->
+                    <Expander Margin="22,4,0,0" Header="Buttons" AutomationProperties.Name="Content toolbar buttons">
+                        <StackPanel Margin="0,4,0,0">
+                            <ItemsControl ItemsSource="{Binding ContentButtons}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Margin="0,3,0,0" Content="{Binding Label}" IsChecked="{Binding IsShown}" IsEnabled="{Binding IsEnabled}"
+                                                  AutomationProperties.Name="{Binding AutomationName}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Margin="0,8,0,0" HorizontalAlignment="Left" Content="Show all buttons" Command="{Binding ShowAllContentButtonsCommand}"
+                                    AutomationProperties.Name="Show all content toolbar buttons" />
+                        </StackPanel>
+                    </Expander>                    <!-- Phase 18: opt-in note autosave (off by default); note editors opened after Save use it. -->
                     <CheckBox Margin="0,16,0,0" Content="Save notes automatically" IsChecked="{Binding SaveNotesAutomatically}"
                               AutomationProperties.Name="Save notes automatically" />
                     <TextBlock Style="{StaticResource FieldHint}" Margin="22,3,0,0" TextWrapping="Wrap"

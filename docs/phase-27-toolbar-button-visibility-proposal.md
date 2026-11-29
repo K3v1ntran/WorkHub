@@ -1,7 +1,8 @@
 # WorkHub Phase 27 proposal: show or hide each Workspace toolbar button
 
-Status: **proposal, Revision 2 — awaiting review.** Nothing is implemented. Every decision in §7 (P27-Q1–Q10) is open.
-Baseline: `main` = `fc925ae` (Phase 26 merged by fast-forward); Revision 1 = `5fcf521`. Branch: `codex/phase-27-toolbar-button-visibility`.
+Status: **Revision 2 approved; P27-Q1–Q10 decided (§7); implemented on this branch — every verification is pending (§9).**
+Baseline: `main` = `fc925ae` (Phase 26 merged by fast-forward); Revision 1 = `5fcf521`; Revision 2 = `ac160d6`.
+Branch: `codex/phase-27-toolbar-button-visibility`.
 Use the tracked .NET 10 solution; real profiles stay out of scope; no release.
 
 ### Revision 1 → Revision 2
@@ -406,7 +407,14 @@ If Q4(b) is chosen instead, the two More rows keep "More only when the toolbar i
 `TreeMoreButton` binding still changes from the inverse of the switch to `IsTreeMoreVisible`. If Q5(b) is chosen, the "all hidden"
 case writes the switch, and TB-V3's "switch still `true`" row changes accordingly.
 
-## 7. Open decisions (all pending review)
+## 7. Decisions (P27-Q1–Q10 decided)
+
+Decided with the recommended options: **Q1(a)** tree and content toolbars only; **Q2(a)** collapsible "Buttons" lists on the
+Workspace page; **Q3(a)** Settings only, plus "Customize buttons…"; **Q4(a)** More as soon as one button is hidden; **Q5(a)** an emptied
+toolbar behaves like a switched-off one without changing the switch; **Q6(a)** `treeButtons` / `contentButtons`, missing = shown,
+re-show writes `true`, no version bump; **Q7(a)** the switches stay and win when off; **Q8(b)** no new menu entries, Up one level and
+Open Trash reached through More; **Q9(a)** every button shown in a new profile; **Q10(a)** wrong types make the file unreadable.
+The options as they were proposed:
 
 - **P27-Q1 scope (Phase 25 D10):** (a) tree toolbar (left) and content toolbar (right) only (recommended); (b) also the selection strip's
   Project / Folder buttons.
@@ -428,7 +436,74 @@ case writes the switch, and TB-V3's "switch still `true`" row changes accordingl
 - **P27-Q9 defaults for a new profile:** (a) every button shown (recommended); (b) a reduced default set (name it).
 - **P27-Q10 wrong value types:** (a) the file is unreadable as today (recommended, consistent); (b) ignore only the bad member.
 
-## 8. Not changed by this proposal
+## 8. Not changed by this phase
 
-No source, test, schema, settings format, package or version change in this revision. Phase 26 behaviour, the Repository and Owner
-areas, the .NET 8 legacy variant. No test run, no tag, no release.
+No schema, migration, package or version change; `settingsVersion` stays 2 and the `show*Toolbar` switches keep their keys and
+meaning. Phase 26 behaviour, the selection strip, the Repository and Owner areas, the .NET 8 legacy variant. No tag, no release.
+
+## 9. Implementation status (pending verification)
+
+Implemented on `codex/phase-27-toolbar-button-visibility` after `ac160d6`. The solution was compiled once (Debug, 0 warnings,
+0 errors) to check the new code and tests build; **no test was run** and WorkHub was not opened. Pending: the Phase 27 test groups
+below and the updated Phase 13A contracts in Debug and Release, the full suites, and GUI GT27-1–10 on a test profile (isolated
+launcher, `--data-root`), including GT27-4 (separators) and GT27-6 (Up one level / Open Trash through More). Phase 26 evidence (§0,
+including the 23 baseline failures in each full suite and O2 with its cause unknown) and the separately tracked Phase 15–23, D10 and
+P3 items are unchanged.
+
+**Files.**
+
+- Core: `WorkspaceToolbarButtons.cs` (new: the §2.2 catalogue with ids, labels and groups; `WorkspaceToolbarLayout` — the §3.4.1
+  matrix and rule 2 as pure functions; `WorkspaceButtonKey`; `WorkspaceButtonChanges`, which refuses ids outside the catalogue and
+  stores the catalogue spelling); `AppSettings.cs` (`WorkspaceUiSettings.TreeButtons` / `ContentButtons`: case-insensitive, null
+  when the file has no object and then not written; `IsButtonShown`; `Clone` copies them); `ISettingsStore.cs`
+  (`SettingsEdit.Buttons`); `SettingsService.cs` (`buttons` joins `SaveUiPreferencesAsync` / `SaveRepositoryAsync`, one commit).
+- Infrastructure: `JsonSettingsStore.cs` writes only the named `treeButtons.<id>` / `contentButtons.<id>` on the re-read document
+  under the lock (the case-insensitive document updates a member of another casing instead of adding one).
+- Presentation: `ToolbarButtonOption.cs` (new: one draft checkbox, opened value as baseline, `IsEnabled` follows the switch);
+  `SettingsViewModel.cs` (`TreeButtons` / `ContentButtons`, `ShowAll…ButtonsCommand`, `ChangedButtons` diffed against the opened
+  values, optional `initialPage`); `RepositoryAreaViewModel.OpenWorkspaceSettingsAsync`; `WorkspacePreferencesViewModel.cs` (`Saved`,
+  `CustomizeButtonsCommand`, `OpenWorkspaceSettings`); `ToolbarFlags.cs` (new: indexer flags for XAML); `WorkspaceAreaViewModel.cs`
+  (`IsTreeToolbarVisible`, `IsTreeMoreVisible`, `IsContentToolbarVisible`, `IsContentMoreVisible`, `TreeButtonVisible[id]`,
+  `ContentButtonVisible[id]`, `ContentSeparatorBefore[group]`, refreshed on every save / start-up load).
+- App: `MainWindow.xaml` (each toolbar button bound to its flag; toolbars and More bound to the matrix flags; the project-Trash
+  condition kept on the content toolbar and its More; named separators bound per gap; "Customize buttons…" in the tree toolbar's
+  menu, the content header's menu and the content More); `SettingsWindow.xaml` (two collapsible "Buttons" lists with "Show all
+  buttons"); `App.xaml.cs` wires "Customize buttons…" to the Workspace page of Settings.
+
+**Tests written, not run.**
+
+- `Settings/WorkspaceButtonSettingsTests.cs`: catalogue; TB-D1, TB-D2; TB-M1–M4; TB-S1 (theory over all 23 ids, plus first-object
+  creation), TB-S2, TB-S3, TB-S4; **TB-S5** as two tests — file / `B.Current` / `A.Current` checked separately, then variant (a) A
+  re-reads and variant (b) A completes another save that sends only `newNote`; TB-S8; TB-S9; TB-S10 (lock, write failure); TB-S11;
+  `Clone`.
+- `Settings/SettingsDialogButtonSaveTests.cs` (all through `SaveCommand` / `CancelCommand`): the lists and names; Workspace initial
+  page; TB-UI1–UI6; TB-S6 and TB-S7 (interleaved windows).
+- `ViewModels/WorkspaceToolbarButtonLayoutTests.cs`: **TB-V3** matrix theory over both toolbars × six states (none / one / all but one
+  / all hidden, switch off with and without per-button keys) incl. TB-V1 per-button flags and "nothing rewritten"; settings not
+  wired; TB-V2 (tree commands); **TB-V4** separator theory (Check hidden → exactly one separator between Item and Trash; none at the
+  start or end; one group → none) and a partly hidden group; TB-V5 (notifications; off-thread save marshalled); TB-V6; "Customize
+  buttons…" wiring.
+- `Architecture/Phase27ContractTests.cs`: TG27-C1–C5 (ids in catalogue order; More reaches every command incl. Up one level and Open
+  Trash; Settings lists; store writes the objects only from `SettingsEdit.Buttons`; matrix bindings, Trash condition, separators,
+  "Customize buttons…" in exactly the approved menus and without the word "toolbar").
+- `Architecture/Phase13AUiContractTests.cs`: updated exactly as §6.6 (`TreeToolbar` / `TreeMoreButton` Visibility,
+  `ContentToolbar` / `ContentMoreButton` conditions incl. `IsTrashOpen = False`; the cross-toolbar and always-visible checks extended
+  to the new flags). The "whole toolbar off → More with every action" assertions are kept unchanged.
+
+**Deviations from the proposal text (for review).**
+
+1. **Separators stay `Border` elements** (named `ContentSeparatorBeforeItem` / `…Check` / `…Trash`, visibility per gap). They have no
+   UIA peer, so GT27-4 takes the proposal's second route: the gaps are read from a `PrintWindow` image of the WorkHub window only.
+   Switching to WPF `Separator` controls was not done, to avoid a visual change that could not be checked without running WorkHub.
+2. **TB-M4** cannot load a previous build's types in this test project; it runs the unchanged Phase 13A–26 save paths (toolbar switch,
+   autosave) against a Phase 27 file and checks the button objects stay byte-for-byte equal. A real older-build check stays a manual item.
+3. **TB-S9** (quick save) — Q3(a) adds no per-button quick save, so the case uses a non-dialog `SaveUiPreferencesAsync` call
+   (`allowReplacingUnreadableFile: false`) against the dialog save.
+4. **TB-V2** covers the tree commands in the view model; content-command reachability is covered structurally (TG27-C2: the content
+   More menu holds every content toolbar command) and by GT27-3 / GT27-6.
+5. **TB-V3 context rules** (project Trash open, no Project selected) are view rules: TG27-C5 asserts the `IsTrashOpen = False`
+   condition on both the content toolbar and its More; the content area itself is collapsed when no Project is selected (unchanged).
+6. **"Customize buttons…"** is not added to `WorkspaceSelectionMenu`, because that menu is also the tree's right-click menu and the
+   strip's More. With the tree toolbar collapsed, Settings is reached with the Settings button.
+7. **"Show all buttons"** is disabled while that toolbar's switch is off (its checkboxes are disabled then too), and when nothing in
+   that list is hidden.

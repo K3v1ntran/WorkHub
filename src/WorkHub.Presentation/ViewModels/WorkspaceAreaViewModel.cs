@@ -172,8 +172,13 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
                     or nameof(WorkspacePreferencesViewModel.ShowSelectionToolbar)
                     or nameof(WorkspacePreferencesViewModel.ShowContentToolbar))
                     OnPropertyChanged(e.PropertyName);
+                if (e.PropertyName == nameof(WorkspacePreferencesViewModel.Saved))
+                    RaiseToolbarLayout(); // Phase 27: switches and per-button values re-applied together
             };
         }
+        TreeButtonVisible = new ToolbarFlags(id => SavedWorkspace.IsButtonShown(WorkspaceToolbar.Tree, id));
+        ContentButtonVisible = new ToolbarFlags(id => SavedWorkspace.IsButtonShown(WorkspaceToolbar.Content, id));
+        ContentSeparatorBefore = new ToolbarFlags(group => WorkspaceToolbarLayout.IsContentSeparatorBeforeVisible(SavedWorkspace, group));
 
         ToggleInfoCommand = new RelayCommand(() => IsInfoOpen = !IsInfoOpen, () => IsInfoOpen || CanOpenInfo);
         CloseInfoCommand = new RelayCommand(() => IsInfoOpen = false, () => IsInfoOpen);
@@ -326,6 +331,45 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
 
     /// <summary>The content toolbar is shown; when hidden, the breadcrumb, a More (⋯) button, the list menu and keys remain.</summary>
     public bool ShowContentToolbar => Preferences?.ShowContentToolbar ?? true;
+
+    // ---- Phase 27: per-button toolbars (proposal Revision 2 §3.4, §3.4.1; Q4(a), Q5(a)) ----
+
+    private static readonly WorkspaceUiSettings DefaultWorkspaceUi = new();
+
+    /// <summary>The saved preferences (defaults when settings are not wired: every toolbar and button shown).</summary>
+    private WorkspaceUiSettings SavedWorkspace => Preferences?.Saved ?? DefaultWorkspaceUi;
+
+    /// <summary>The tree toolbar is drawn: its switch is on and at least one of its buttons is not hidden.</summary>
+    public bool IsTreeToolbarVisible => WorkspaceToolbarLayout.IsToolbarVisible(SavedWorkspace, WorkspaceToolbar.Tree);
+
+    /// <summary>The tree More (⋯) beside search: the switch is off or at least one tree button is hidden.</summary>
+    public bool IsTreeMoreVisible => WorkspaceToolbarLayout.IsMoreVisible(SavedWorkspace, WorkspaceToolbar.Tree);
+
+    /// <summary>The content toolbar is drawn (the view also hides it while the project Trash is open).</summary>
+    public bool IsContentToolbarVisible => WorkspaceToolbarLayout.IsToolbarVisible(SavedWorkspace, WorkspaceToolbar.Content);
+
+    /// <summary>The content More (⋯): the switch is off or at least one content button is hidden (hidden too while the project Trash is open).</summary>
+    public bool IsContentMoreVisible => WorkspaceToolbarLayout.IsMoreVisible(SavedWorkspace, WorkspaceToolbar.Content);
+
+    /// <summary>Each tree button's own saved value, by catalogue id (<c>TreeButtonVisible[rename]</c>).</summary>
+    public ToolbarFlags TreeButtonVisible { get; }
+
+    /// <summary>Each content button's own saved value, by catalogue id (<c>ContentButtonVisible[openTrash]</c>).</summary>
+    public ToolbarFlags ContentButtonVisible { get; }
+
+    /// <summary>The content separator drawn before a group (<c>ContentSeparatorBefore[trash]</c>), by rule 2 of §3.4.</summary>
+    public ToolbarFlags ContentSeparatorBefore { get; }
+
+    private void RaiseToolbarLayout()
+    {
+        OnPropertyChanged(nameof(IsTreeToolbarVisible));
+        OnPropertyChanged(nameof(IsTreeMoreVisible));
+        OnPropertyChanged(nameof(IsContentToolbarVisible));
+        OnPropertyChanged(nameof(IsContentMoreVisible));
+        TreeButtonVisible.Refresh();
+        ContentButtonVisible.Refresh();
+        ContentSeparatorBefore.Refresh();
+    }
 
     /// <summary>Info can be opened: something is selected and no panel replaces the selection view.</summary>
     public bool CanOpenInfo => SelectedNode is not null && !IsPanelOpen;

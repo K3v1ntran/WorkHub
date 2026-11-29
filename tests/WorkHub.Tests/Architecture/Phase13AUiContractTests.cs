@@ -185,12 +185,19 @@ public sealed class Phase13AUiContractTests
         var content = Named(window, "ContentToolbar");
         var selection = new[] { Named(window, "ProjectSelectionToolbar"), Named(window, "FolderSelectionToolbar") };
 
-        Assert.Equal("{Binding ShowTreeToolbar, Converter={StaticResource BoolToVisibility}}", (string?)tree.Attribute("Visibility"));
-        Assert.Contains(content.Descendants(P + "Condition"), c => (string?)c.Attribute("Binding") == "{Binding DataContext.ShowContentToolbar, ElementName=WorkspaceTree}");
+        // Phase 27 (§6.6): the tree and content toolbars follow the computed matrix flags (switch && any button shown); the
+        // content toolbar keeps its project-Trash condition. The flags are derived only from that toolbar's own switch and buttons.
+        Assert.Equal("{Binding IsTreeToolbarVisible, Converter={StaticResource BoolToVisibility}}", (string?)tree.Attribute("Visibility"));
+        Assert.Contains(content.Descendants(P + "Condition"),
+            c => (string?)c.Attribute("Binding") == "{Binding DataContext.IsContentToolbarVisible, ElementName=WorkspaceTree}" && (string?)c.Attribute("Value") == "True");
+        Assert.Contains(content.Descendants(P + "Condition"), c => (string?)c.Attribute("Binding") == "{Binding IsTrashOpen}" && (string?)c.Attribute("Value") == "False");
         // No toolbar follows another toolbar's preference.
         Assert.False(References(tree, "ShowSelectionToolbar") || References(tree, "ShowContentToolbar"));
+        Assert.False(References(tree, "IsContentToolbarVisible") || References(tree, "IsContentMoreVisible") || References(tree, "ContentButtonVisible"));
         Assert.False(References(content, "ShowTreeToolbar") || References(content, "ShowSelectionToolbar"));
+        Assert.False(References(content, "IsTreeToolbarVisible") || References(content, "IsTreeMoreVisible") || References(content, "TreeButtonVisible"));
         Assert.All(selection, s => Assert.False(References(s, "ShowTreeToolbar") || References(s, "ShowContentToolbar")));
+        Assert.All(selection, s => Assert.False(References(s, "ButtonVisible") || References(s, "IsTreeToolbarVisible") || References(s, "IsContentToolbarVisible")));
 
         // Search, the tree, LIBRARY, the breadcrumb, the facts, Info and More are outside every toolbar and follow no switch.
         var toolbars = selection.Append(tree).Append(content).ToArray();
@@ -201,6 +208,8 @@ public sealed class Phase13AUiContractTests
             Assert.DoesNotContain(toolbars, t => t.DescendantsAndSelf().Contains(always));
             Assert.False(References(always, "ShowTreeToolbar") || References(always, "ShowSelectionToolbar")
                          || References(always, "ShowContentToolbar"), name);
+            Assert.False(References(always, "ToolbarVisible") || References(always, "MoreVisible") || References(always, "ButtonVisible")
+                         || References(always, "ContentSeparatorBefore"), name); // Phase 27 flags
         }
     }
 
@@ -208,8 +217,10 @@ public sealed class Phase13AUiContractTests
     public void HiddenTreeOrContentToolbar_LeavesACompactMore_WithEveryActionOfThatToolbar()
     {
         var window = Xaml(@"Views\MainWindow.xaml");
+        // Phase 27 (§6.6, Q4(a)): More is no longer "the inverse of the switch": it is shown while the switch is off or any button of
+        // that toolbar is hidden. Its menu and accessibility are unchanged: with the whole toolbar off it still reaches every command.
         var treeMore = Named(window, "TreeMoreButton");
-        Assert.Equal("{Binding ShowTreeToolbar, Converter={StaticResource InverseBoolToVisibility}}", (string?)treeMore.Attribute("Visibility"));
+        Assert.Equal("{Binding IsTreeMoreVisible, Converter={StaticResource BoolToVisibility}}", (string?)treeMore.Attribute("Visibility"));
         Assert.Equal("{StaticResource WorkspaceSelectionMenu}", (string?)treeMore.Attribute("ContextMenu"));
         var treeCommands = Named(window, "TreeToolbar").Descendants(P + "Button").Select(b => (string?)b.Attribute("Command")).ToHashSet();
         var selectionMenu = Keyed(window, "WorkspaceSelectionMenu").Descendants(P + "MenuItem").Select(m => (string?)m.Attribute("Command")).ToHashSet();
@@ -217,7 +228,8 @@ public sealed class Phase13AUiContractTests
 
         var contentMore = Named(window, "ContentMoreButton");
         Assert.Contains(contentMore.Descendants(P + "Condition"),
-            c => (string?)c.Attribute("Binding") == "{Binding DataContext.ShowContentToolbar, ElementName=WorkspaceTree}" && (string?)c.Attribute("Value") == "False");
+            c => (string?)c.Attribute("Binding") == "{Binding DataContext.IsContentMoreVisible, ElementName=WorkspaceTree}" && (string?)c.Attribute("Value") == "True");
+        Assert.Contains(contentMore.Descendants(P + "Condition"), c => (string?)c.Attribute("Binding") == "{Binding IsTrashOpen}" && (string?)c.Attribute("Value") == "False");
         Assert.DoesNotContain(contentMore, Named(window, "ContentToolbar").DescendantsAndSelf());
         var contentCommands = Named(window, "ContentToolbar").Descendants(P + "Button").Select(b => (string?)b.Attribute("Command")).ToHashSet();
         var contentMenu = contentMore.Descendants(P + "MenuItem").Select(m => (string?)m.Attribute("Command")).ToHashSet();
