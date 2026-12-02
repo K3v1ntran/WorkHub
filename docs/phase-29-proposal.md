@@ -1,6 +1,6 @@
 # WorkHub Phase 29 proposal: roadmap status after Phase 28, and a scope for Phase 29
 
-Status: **proposal, Revision 2 with amendment R2a — awaiting review.** Nothing is implemented. Every decision in §7 (P29-Q1…Q8)
+Status: **proposal, Revision 2 with amendments R2a and R2b — awaiting review.** Nothing is implemented. Every decision in §7 (P29-Q1…Q8)
 is open.
 Baseline: `main` = `adaf13301217d5a18a33e2a058cfa2f2491e327e` (Phase 28 merged by fast-forward). Branch: `codex/phase-29-roadmap`
 (Revision 1 = `8b9b57f`, Revision 2 = `cfd2bef`). Use the tracked .NET 10 solution; real profiles stay out of scope; no release.
@@ -28,6 +28,20 @@ R2a changes only the slot lifetime and the list update after a drop; everything 
 | Partial result (§5.5, §5.6) | "Moved … The list could not be updated." when the update throws | same persistent text for a failed re-read in a current visit; never "Nothing was changed"; Move never repeated. A failed reconcile after a typed refusal keeps the refusal text, and the slot is released after that reconcile ends |
 | Outcomes, risks (§5.6, §5.8) | slot "released after the call" | slot column follows the new release point; new rows for a re-read failed / superseded; new risk: a slow list step keeps the slot |
 | Acceptance (§6.1, §6.2, §6.5) | CD-1–CD-15, TG29-C1–C4 | CD-6 split into CD-6a (store write held, as before) and **CD-6b** (Move committed, re-read held, navigation); **new CD-16** (gate after commit); CD-12 kept for the store-held phase; CD-13 / CD-14 synced to the new release point; **new TG29-C5** |
+| Evidence §0, GUI §6.3, decisions §7 | — | unchanged: Phase 28 evidence by SHA (2,960 passed / 0 failed / 6 skipped per configuration at `92eee32`; O2 cause still unknown); P29-Q1–Q8 pending |
+
+### Amendment R2a (`1260c02`) → amendment R2b
+
+R2b changes only what the in-visit re-read after a committed `Moved` does when the source visit is still current; the R2a rules
+stand (no `NavigateAsync`, the visit's cancellation token, re-check after the `await`, slot held until the outcome is applied or
+discarded and released in the `finally`; CD-6b and CD-16 unchanged).
+
+| Area | Amendment R2a | Amendment R2b |
+| --- | --- | --- |
+| Re-read outcomes (§5.5 step 3) | `Updated`, `Failed` (read threw **or** returned a container problem), `Superseded` | `Failed` split: **`ReadFailed`** — the read threw (transient): list and selection kept except the moved row, persistent "Moved … The list could not be updated."; **`ContainerUnavailable`** — the read returned `ProjectTrashed`, `FolderTrashed`, `ProjectNotFound`, `FolderNotFound` or `WrongProject`: the view takes the same container state as the existing load flow (`LoadAsync`, `ProjectContentViewModel.cs:555–568`), old rows can no longer start a drag or a write, `ProjectTrashed` calls `ObserveProjectTrashed()` |
+| Banner for an unavailable container | "Moved … The list could not be updated." | "Moved “X” to “F”." (persistent) beside the existing container message; the Move is never reported as failed |
+| Outcomes, risks (§5.6, §5.8) | one row for a failed re-read | separate rows for `ReadFailed` and `ContainerUnavailable` (incl. `ProjectTrashed` with Workspace reconcile); new risk on the old callback after reconcile |
+| Acceptance (§6.1, §6.5) | CD-13 one case plus a container-problem variant | CD-13 split: **CD-13a** read failure after commit; **CD-13b** container unavailable after commit (`ProjectTrashed`, `FolderTrashed`, not found) |
 | Evidence §0, GUI §6.3, decisions §7 | — | unchanged: Phase 28 evidence by SHA (2,960 passed / 0 failed / 6 skipped per configuration at `92eee32`; O2 cause still unknown); P29-Q1–Q8 pending |
 
 ## 0. Phase 28 milestone and evidence carried over
@@ -209,8 +223,8 @@ A stale session or an invalid target: `DragDropEffects.None`, no store call, the
 2. **Visit check.** If the source visit is no longer current (the token check used by Move to Trash, `IsEligible`,
    `ProjectContentViewModel.cs:812–813`, plus the `View` identity), the callback applies **nothing**: no list change, no selection
    change, no banner — the new visit is untouched; the next load shows the moved item where it is.
-3. **List update step — in-visit re-read (R2a)** (only for `Moved` and a current visit), e.g. `RefreshAfterDropAsync(session,
-   token)` returning `Updated`, `Failed` or `Superseded`:
+3. **List update step — in-visit re-read (R2a, outcomes split in R2b)** (only for `Moved` and a current visit), e.g.
+   `RefreshAfterDropAsync(session, token)` returning `Updated`, `ReadFailed`, `ContainerUnavailable` or `Superseded`:
    - **Not a navigation.** It does not call `NavigateAsync`, does not increment `_loadVersion`, and at its start does not clear
      `Items`, `SelectedItem`, the breadcrumb, `LoadError` or `ContainerMessage`, and does not set `IsLoading`. It reads the current
      container once (`ListAsync(ProjectNodeId, CurrentFolderId, …)`) with the visit's cancellation token (`_loadCts`), which any
@@ -223,10 +237,34 @@ A stale session or an invalid target: `DragDropEffects.None`, no store call, the
    - **`Updated`** (current visit, the read returned a listing): `Items` is updated in place to match the listing — the moved row
      leaves, rows still listed keep their instance, so the selection stays if its row stays and is cleared otherwise — then the banner
      "Moved “X” to “F”." is shown (auto-hides, P29-Q5).
-   - **`Failed`** (current visit, the read threw, or returned a container problem instead of a listing): the list and selection stay
-     as they were except that the moved row leaves if still shown; the failure is logged without names; the banner is
-     "Moved “X” to “F”. The list could not be updated." — **persistent** under the Phase 26 rules (never auto-hidden). The text
-     "Nothing was changed" is never used after `Moved`, and the Move is not called again.
+   - **`ReadFailed`** (R2b; current visit, the read **threw** — a transient failure such as a busy database): the list and the
+     selection stay as they were, except that the moved row leaves if still shown (and the selection is cleared if it was that row);
+     the failure is logged without names; the banner is "Moved “X” to “F”. The list could not be updated." — **persistent** under
+     the Phase 26 rules (never auto-hidden). The remaining rows stay usable as before; the next navigation or Retry reads the
+     container again.
+   - **`ContainerUnavailable`** (R2b; current visit, the read **returned** a typed container problem instead of a listing:
+     `ProjectTrashed`, `FolderTrashed`, `ProjectNotFound`, `FolderNotFound`, `WrongProject`). The view takes the state the existing
+     load flow gives that container (`LoadAsync`, `ProjectContentViewModel.cs:555–568`), applied in place, still without a
+     navigation:
+     - **Shown state:** `SelectedItem = null`, `Items` cleared, `_isLoaded = false` (so `IsReady` and `IsEmpty` are false),
+       `ContainerMessage` set with the existing texts — `ProjectTrashed` → `WorkspaceService.ProjectInTrash`, `FolderTrashed` →
+       "This folder is in the Trash.", `ProjectNotFound` → "This project no longer exists.", `FolderNotFound` / `WrongProject` →
+       "This folder no longer exists."; `IsFolderMissing` raised (so Up leaves a missing folder as today, `:621`). The breadcrumb,
+       `_loadVersion`, `LoadError` and `IsLoading` are not touched.
+     - **Old rows blocked:** with `Items` empty and `IsReady` false, `HasSelection()` (`:625`) is false, so Move to…, Move to Trash,
+       Copy and Move to another project cannot execute and their entry checks (`:834`, `:1021`) refuse a direct call; a drag cannot
+       start (§5.3: the view must be ready and the row must belong to the current `Items`); a row object still referenced elsewhere
+       (a context menu, a pending check) finds no row and is discarded (`AcceptingRow`). The commands are re-evaluated
+       (`RaiseCommands`).
+     - **Banner:** "Moved “X” to “F”." — **persistent** this time, shown beside the container message, because the view can no
+       longer show the result. It never says the Move failed and never says "Nothing was changed".
+     - **`ProjectTrashed`:** after the state and banner are applied, the step calls `ObserveProjectTrashed()` (`:403`) as its **last**
+       action, so the Workspace area reconciles the Project by Id as it does today (`WorkspaceAreaViewModel.cs:663`,
+       `ReconcileNodeAsync`), which may deactivate this view and show another selection. Nothing in the old callback touches the view
+       after that call; if the reconcile has already ended the source visit, the callback writes no banner, selection or data into
+       the new visit (any later write is guarded by the R2a visit check, and the area's new view is a different instance).
+     - The committed Move stays in the database in every case.
+   - In no outcome is "Nothing was changed" used after `Moved`, and the Move is never called again.
    - The slot is released only after this step returns and its outcome has been applied or discarded (§5.4).
 4. **Typed refusals** show their text (persistent) and run the existing source reconcile (`ReconcileSourceAsync`, `:725`) where
    Move to… does. If that reconcile fails it is logged and the refusal text **stays** (today's behaviour of `ReconcileSourceCoreAsync`);
@@ -239,7 +277,9 @@ Slot (R2a): held from `TryBeginDrop` until the step named in the column has ende
 | Store result | Data | Slot released | List (current visit) | Banner (current visit) |
 | --- | --- | --- | --- | --- |
 | `Moved`, re-read `Updated` | moved | after the re-read is applied | updated in place from the re-read (row leaves) | "Moved “X” to “F”." — auto-hides after 5 s (P29-Q5) |
-| `Moved`, re-read `Failed` | moved | after the failure is handled | unchanged except the moved row leaves | "Moved “X” to “F”. The list could not be updated." — persistent; never "Nothing was changed"; no second Move |
+| `Moved`, re-read `ReadFailed` (read threw) | moved | after the failure is handled | list and selection kept, except the moved row leaves (selection cleared if it was that row) | "Moved “X” to “F”. The list could not be updated." — persistent; never "Nothing was changed"; no second Move |
+| `Moved`, re-read `ContainerUnavailable`: `FolderTrashed`, `ProjectNotFound`, `FolderNotFound`, `WrongProject` | moved | after the container state is applied | cleared, not ready (no drag or write from old rows); the existing container message | "Moved “X” to “F”." — persistent; no failure text; no second Move |
+| `Moved`, re-read `ContainerUnavailable`: `ProjectTrashed` | moved | after the state is applied and `ObserveProjectTrashed()` has been called | as above, `WorkspaceService.ProjectInTrash`; the Workspace area reconciles the Project | "Moved “X” to “F”." — persistent, in the source view only; if the reconcile ends the visit, nothing is written into the new one |
 | `Moved`, re-read `Superseded` (visit changed during the read) | moved | after the late result or failure is discarded | **not touched** (the new visit's list) | **not touched** |
 | `AlreadyThere` | unchanged | after the call | unchanged | unchanged |
 | `MovedMeanwhile`, `NotFound`, `ItemTrashed` | unchanged | after the reconcile ends (also when it fails) | source reconciled (unchanged if the reconcile fails) | the existing refusal text — persistent, kept if the reconcile fails |
@@ -268,6 +308,13 @@ version change; README beyond the feature's own lines (P29-Q7); Phase 15–23 / 
   re-read uses the visit's cancellation token, which the navigation cancels; its result is then discarded (`Superseded`) and the
   slot released in the `finally`. A store that ignores cancellation holds the slot until it returns (CD-6b proves the release, not
   the timing). Accepted in exchange for no second write being possible before the view reflects the first.
+- **Container gone after the Move (R2b):** applying the container state in place leaves a visit with no rows but the same
+  `_loadVersion`. Risk: a path that still holds an old row writes from it. Mitigation: `IsReady` false blocks every content write
+  and drag start; row-bound callbacks find no row (`AcceptingRow`); covered by CD-13b.
+- **Old callback after the Project-trashed reconcile (R2b):** `ObserveProjectTrashed()` starts the Workspace reconcile, which may
+  deactivate the view while the drop operation is still finishing. Mitigation: the call is the step's last view action; the slot
+  release in the `finally` touches only the old instance; the new view is a different instance (CD-13b checks the new selection
+  and banner are untouched).
 - **Re-read is not a navigation:** reusing `NavigateAsync` would increment `_loadVersion`, clear the list, selection, Undo and
   destination notice, and turn the drop's own visit stale. The in-visit re-read avoids that (TG29-C5).
 
@@ -308,12 +355,25 @@ version change; README beyond the feature's own lines (P29-Q7); Phase 15–23 / 
   writes nothing; (c) after release, once the step that follows has ended (R2a: the ungated re-read for `Moved`, the ungated
   reconcile for `MovedMeanwhile`, nothing for an exception), the slot is free and `MoveCommand` can execute again — in three
   variants of the held call: `Moved`, a typed refusal (`MovedMeanwhile`), an exception. The period after the store call is CD-16.
-- **CD-13** (synced to R2a) `Moved`, then the re-read fails: the Move is held commit-first by the gate; while held the database
-  already shows the item in the destination; the Move is released and the container re-read is held by its gate — **the slot is
-  still busy**; the re-read gate then fails the read → data kept at the destination, exactly one Move call, banner "Moved “X” to
-  “F”. The list could not be updated." (never "Nothing was changed"), still shown after the 5 s clock fires (persistent); the slot is
-  released only after that banner is set (recorded from `PropertyChanged`: `IsWriteBusy` is still true when the banner changes,
-  false once the drop operation completes). Variant: the re-read returns a container problem instead of a listing → the same.
+- **CD-13** (R2a, split in R2b) `Moved`, then the re-read does not produce a listing. Common set-up for every variant: the Move is
+  held commit-first by its gate; while held the database already shows the item in the destination; the Move is released and the
+  container re-read is held by its gate — **the slot is still busy** — and the database is checked again (item in the destination)
+  before the re-read gate is released. Gates and awaited tasks only, no `Sleep`.
+  - **CD-13a — read failure after commit** (`ReadFailed`): the re-read gate is released with an exception → the rows other than the
+    moved one are still listed and the selection is unchanged (variant: the selection was the moved row → cleared); banner "Moved
+    “X” to “F”. The list could not be updated." (never "Nothing was changed"), still shown after the 5 s clock fires (persistent);
+    data at the destination; exactly one Move call; the slot is released only after the banner is set (recorded from
+    `PropertyChanged`: `IsWriteBusy` still true when the banner changes, false once the drop operation completes); afterwards the
+    remaining rows can still be selected and `MoveCommand` can execute.
+  - **CD-13b — container unavailable after commit** (`ContainerUnavailable`): the re-read gate is released with a typed result, in
+    variants (i) `FolderTrashed`, (ii) `FolderNotFound` (no longer exists; `ProjectNotFound` as a further variant), (iii)
+    `ProjectTrashed`. Each: `Items` empty, `SelectedItem` null, `IsReady` false, `ContainerMessage` is the existing text for that
+    problem, `_loadVersion` unchanged; banner "Moved “X” to “F”." persistent, no failure or "Nothing was changed" text; an old row
+    object can no longer start a drag (the §5.3 drag-start check refuses it, no session) and no write executes from it (`MoveCommand`, `MoveToTrashCommand`,
+    `CopyToProjectCommand`, `MoveToProjectCommand` cannot execute; a direct call writes nothing); data at the destination; exactly
+    one Move call; the slot is released. Variant (iii) also: the area's `ProjectTrashedObserved` hook fires once, after the state is
+    applied, and the Workspace area reconciles the Project (the area test asserts its reconcile ran); if that deactivates the view,
+    the newly shown view's selection and banner are unchanged by the old drop operation.
 - **CD-14** (synced to R2a) typed refusal, then the reconcile fails: `MovedMeanwhile`, the `contentState` re-read held by its gate —
   **the slot is still busy** while held — then failed → the refusal text stays, the failure is logged without names, the slot is
   released only after the reconcile has ended.
@@ -352,7 +412,7 @@ configurations; O2 reported if seen.
 ### 6.5 What each level proves
 | Level | Proves | Does not prove |
 | --- | --- | --- |
-| View model (CD-1–CD-16, CD-6a/6b) | session and visit rules, slot taking and release (held through the list step), store calls and `expected`, in-visit re-read and late-result discard, outcome → list / banner, Move to… guard | that WPF delivers the events, cursor and effects as assumed |
+| View model (CD-1–CD-16, CD-6a/6b, CD-13a/13b) | session and visit rules, slot taking and release (held through the list step), store calls and `expected`, in-visit re-read and late-result discard, read failure vs unavailable container after a committed Move, Project-trashed reconcile, outcome → list / banner, Move to… guard | that WPF delivers the events, cursor and effects as assumed |
 | Contract (TG29-C1–C5) | handlers and bindings are wired; no `await` before the effect; command rule; re-read is not a navigation; one enclosing `finally` | runtime event order |
 | GUI (GT29-1–6) | real `DoDragDrop`: drag threshold, cursor / effect shown, drop on rows and crumbs, nested-loop re-entrancy, disabled Move to… in toolbar / More / menu | — (must be run on a test profile; reported pending until run) |
 
