@@ -608,6 +608,98 @@ public partial class MainWindow : Window
 
     private ProjectContentViewModel? ProjectContent => Main?.Workspace.SelectedContent;
 
+    // ---- Phase 29 (proposal Revision 2 + R2a + R2b): content drag and drop within one Project ----
+
+    /// <summary>The drag data format: the content drag session number only (never a row container; the list recycles them).</summary>
+    private const string ContentDragFormat = "WorkHub.ContentDragSession";
+
+    private (Point Start, ProjectContentItemViewModel Row)? _contentDragCandidate;
+    private ContentDragSession? _contentDrag;
+
+    /// <summary>§5.3: a left-button press on a row of the current listing may start a drag once the system drag distance is passed.</summary>
+    private void ContentList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _contentDragCandidate = null;
+        if (ProjectContent is not { } content
+            || ItemsControl.ContainerFromElement(ContentList, (DependencyObject)e.OriginalSource) is not ListViewItem { DataContext: ProjectContentItemViewModel row })
+            return;
+        if (content.CanStartDrag(row))
+            _contentDragCandidate = (e.GetPosition(ContentList), row);
+    }
+
+    private void ContentList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => _contentDragCandidate = null;
+
+    private void ContentList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_contentDragCandidate is not { } candidate || e.LeftButton != MouseButtonState.Pressed || ProjectContent is not { } content)
+            return;
+        var position = e.GetPosition(ContentList);
+        if (Math.Abs(position.X - candidate.Start.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(position.Y - candidate.Start.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+        _contentDragCandidate = null;
+        if (content.BeginDrag(candidate.Row) is not { } session)
+            return;
+        _contentDrag = session;
+        try
+        {
+            DragDrop.DoDragDrop(ContentList, new DataObject(ContentDragFormat, session.SessionId), DragDropEffects.Move);
+        }
+        finally
+        {
+            content.EndDrag(session); // drop done, cancelled (Esc) or left the window
+            _contentDrag = null;
+        }
+    }
+
+    /// <summary>The running content drag of THIS window; null for anything else (a tree drag, another window's drag, files, text).</summary>
+    private ContentDragSession? CurrentContentDrag(DragEventArgs e) =>
+        _contentDrag is { } session && e.Data.GetDataPresent(ContentDragFormat) && e.Data.GetData(ContentDragFormat) is int id && id == session.SessionId
+            ? session
+            : null;
+
+    /// <summary>
+    /// §5.3: the data under the pointer NOW — the row or breadcrumb segment whose element the event came from (a recycled container carries
+    /// its current item), or null for anything else (empty space, a scroll bar, the header). The view model decides whether it is a target.
+    /// </summary>
+    private static object? ContentDropTarget(DragEventArgs e)
+    {
+        for (var d = e.OriginalSource as DependencyObject; d is not null;
+             d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            var context = d switch
+            {
+                FrameworkElement element => element.DataContext,
+                FrameworkContentElement element => element.DataContext,
+                _ => null,
+            };
+            if (d is FrameworkElement or FrameworkContentElement)
+                return context is ProjectContentItemViewModel or ContentCrumbViewModel ? context : null;
+        }
+
+        return null;
+    }
+
+    private void Content_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        if (CurrentContentDrag(e) is not { } drag || ProjectContent is not { } content)
+            return;
+        if (content.CanDrop(drag, ContentDropTarget(e)))
+            e.Effects = DragDropEffects.Move;
+    }
+
+    private void Content_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        if (CurrentContentDrag(e) is not { } drag || ProjectContent is not { } content)
+            return;
+        // §5.4: the view model re-validates and takes the slot in ONE synchronous step; Move is reported only when it accepted.
+        e.Effects = ToWpf(content.Drop(drag, ContentDropTarget(e)));
+    }
+
     private void ContentList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         // Only a double-click on a row opens (folder: enter; link: open target).

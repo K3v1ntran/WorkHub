@@ -1,7 +1,7 @@
 # WorkHub Phase 29 proposal: roadmap status after Phase 28, and a scope for Phase 29
 
-Status: **proposal, Revision 2 with amendments R2a and R2b — awaiting review.** Nothing is implemented. Every decision in §7 (P29-Q1…Q8)
-is open.
+Status: **Revision 2 with amendments R2a and R2b — approved; P29-Q1…Q8 decided as recommended (§7).** Implemented on
+`codex/phase-29-roadmap` (§9); **every Phase 29 verification is pending** (no test, GUI case or suite has been run).
 Baseline: `main` = `adaf13301217d5a18a33e2a058cfa2f2491e327e` (Phase 28 merged by fast-forward). Branch: `codex/phase-29-roadmap`
 (Revision 1 = `8b9b57f`, Revision 2 = `cfd2bef`). Use the tracked .NET 10 solution; real profiles stay out of scope; no release.
 
@@ -416,7 +416,12 @@ configurations; O2 reported if seen.
 | Contract (TG29-C1–C5) | handlers and bindings are wired; no `await` before the effect; command rule; re-read is not a navigation; one enclosing `finally` | runtime event order |
 | GUI (GT29-1–6) | real `DoDragDrop`: drag threshold, cursor / effect shown, drop on rows and crumbs, nested-loop re-entrancy, disabled Move to… in toolbar / More / menu | — (must be run on a test profile; reported pending until run) |
 
-## 7. Open decisions (all pending review)
+## 7. Decisions (approved as recommended)
+
+Decided at the implementation request: **P29-Q1 (a)** D1 content drag and drop within one Project; **Q2 (a)** the verification
+backlog stays tracked separately; **Q3 (a)** folder rows + ancestor breadcrumb segments (root included); **Q4 (a)** no confirmation,
+no Undo for a drop; **Q5 (a)** only the full success banner auto-hides (Phase 26); **Q6 (a)** no hover-open; **Q7 (a)** README
+updated in this phase; **Q8 (a)** Workspace permanent delete stays deferred. The options as they were proposed:
 
 - **P29-Q1 scope:** (a) D1 content drag and drop within one Project (recommended); (b) D2 verification of the Phase 14–23 / D10 /
   P3 acceptance backlog; (c) D1 then D2 in one phase (larger); (d) D3 tree manual ordering.
@@ -435,3 +440,31 @@ configurations; O2 reported if seen.
 ## 8. Not changed by this proposal
 
 No source, test, schema, settings, package or version change. No build, test run, probe, tag or release.
+
+## 9. Implementation (Phase 29) — verification pending
+
+Implemented from `2aa087b` on `codex/phase-29-roadmap`. No schema, migration, settings key, package or version change.
+
+| Part | Where |
+| --- | --- |
+| Drag session, re-validation, synchronous slot at Drop, store call, in-visit re-read (`Updated` / `ReadFailed` / `ContainerUnavailable` / `Superseded`), refusal + reconcile, one `finally` | `src/WorkHub.Presentation/ViewModels/ProjectContentViewModel.DragDrop.cs` (`ContentDragSession`, `BeginDrag`, `CanDrop`, `Drop`, `DropCoreAsync`, `RefreshAfterDropAsync`) |
+| Move to… guard (`HasSelection() && !IsWriteBusy`, re-raised with the slot; checks at entry and after the target read); shared container message (`ContainerProblemText`) | `ProjectContentViewModel.cs` |
+| Wiring: `ContentList` (drag start past the system distance, DragEnter/DragOver/Drop) and `ContentBreadcrumb` (DragEnter/DragOver/Drop); the target is the row or crumb data under the pointer | `MainWindow.xaml`, `MainWindow.xaml.cs` (`Content_DragOver`, `Content_Drop`) |
+| README: Project content "Drag and drop (Phase 29)" paragraph; "Not available yet" line | `README.md` |
+| Tests written, **not run**: CD-1–CD-16 incl. CD-5a/b/c, CD-6a (folder and Project variants), CD-6b, CD-12 (+ CD-12d), CD-13a, CD-13b (`FolderTrashed`, `FolderNotFound`, `ProjectNotFound`, **`WrongProject`** as its own (ii) variant, `ProjectTrashed`, plus the Workspace-area reconcile case); TG29-C1–C5 | `tests/WorkHub.Tests/ViewModels/ProjectContentDragDropTests.cs`, `tests/WorkHub.Tests/Architecture/Phase29ContractTests.cs`; gated store gains `HoldCommitted`, `ScriptNextList`, `ScriptNextMove`, move / reconcile counters and the "moveTargets" key (`TestSupport/GatedProjectContentStore.cs`) |
+
+**Differences from the text above (for review):**
+1. **CD-7** scripts the store's `AlreadyThere`: a drop cannot target the item's own container (the view refuses it, and the store
+   reports `MovedMeanwhile` before `AlreadyThere`), so the outcome is not reachable through the view.
+2. **`MovedMeanwhile` banner** for a drop is "This item was moved meanwhile. Nothing was moved." — the store's text ends with the
+   Move dialog's "close this window to see where it is now", which has no window here. Every other refusal shows the store's text.
+3. **`ContainerUnavailable`** also cancels running link checks (`CancelChecks`) before clearing the rows, in addition to
+   `AcceptingRow` finding no row.
+4. **`Updated`** updates the rows in place only; the breadcrumb and the Trash count are not re-applied from the re-read (neither
+   changes by a move within the current Project's listing).
+5. **CD-12d** (added): a drop that takes the slot while Move to… reads its targets → Move to… opens no dialog.
+6. **TG29-C2**'s "no settings key" is checked as "the drag-and-drop code reads no setting"; no settings file changed.
+
+**Pending (not run in this turn):** CD / TG29 cases in Debug and Release; targeted content and drag tests; the full suites (Phase 28
+baseline: 2,960 / 0 / 6 at `92eee32`); GUI GT29-1–6 on a Windows test profile with a real mouse. Phase 28 evidence stays as recorded by
+SHA in §0; **O2**'s cause is still unknown; Phase 14–23, D10 and P3 stay tracked separately; Workspace permanent delete stays deferred.

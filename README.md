@@ -327,6 +327,14 @@ folder) with a breadcrumb. Project folders, links and notes never appear in the 
   Explorer, the default app or the browser; a link never creates, moves, renames or deletes its target.
 - **Move to…** stays within the Project (for another project, see "Copy or move content to another project" below). If someone else moved the item after the dialog opened, nothing moves and the
   dialog says so.
+- **Drag and drop** (Phase 29) does the same as Move to…, without the dialog: drag a folder, link or note row onto a folder row of
+  the same list to move it into that folder, or onto a segment of the breadcrumb above it (the project or a parent folder) to move
+  it up there. Links, notes, the dragged row itself and the current folder's own segment are not targets, and nothing can be
+  dropped outside this list (the tree, another project or another window). The same rules apply, checked again when you drop
+  (another window's changes are respected); there is no confirmation and no Undo, and resting on a folder row does not open it.
+  "Moved “X” to “F”." hides after about 5 seconds; a refusal stays. If the move was made but the list could not be read again,
+  the message says "The list could not be updated." and stays; the move is kept. While a drop is being written, a second drop,
+  **Move to…** and the other content changes wait for it. Keyboard users keep **Move to…**.
 - **Check** / **Check all** are manual (no polling or watchers). *Missing* means the location answered "not found";
   *Unreachable*, *Inaccessible*, *Timed out*, *Location busy* and *Checker busy* mean it could not be verified. At most
   four checks run at once (one per drive or server); each ends within 18 seconds. Web links are never contacted
@@ -423,8 +431,8 @@ confirmation.
   across projects.
 
 Not available yet: permanent delete of projects or folders of the Workspace, tags on folders or content, rich text,
-drag and drop of a project's content (folders, links and notes; projects and folders of the Workspace tree can be dragged, see
-Workspace above) and manual ordering (including of Favorites).
+dragging content between projects or onto the Workspace tree (content can be dragged within its project, see Project content
+above) and manual ordering (including of Favorites).
 
 ### Workspace search
 

@@ -21,6 +21,43 @@ internal sealed class GatedProjectContentStore(IProjectContentStore inner) : IPr
         return gate;
     }
 
+    /// <summary>Phase 29: holds only the RESULT of the next write for <paramref name="key"/>: the write itself commits when called.</summary>
+    public StoreGate HoldCommitted(string key)
+    {
+        var gate = _gates[key] = new StoreGate { CommitFirst = true };
+        _issued.Enqueue(gate);
+        return gate;
+    }
+
+    private readonly ConcurrentDictionary<string, ProjectContentListResult> _scriptedLists = new();
+    private readonly ConcurrentQueue<ContentMoveOutcome> _scriptedMoves = new();
+
+    /// <summary>
+    /// Phase 29 (R2b): the next listing of <paramref name="folderId"/> answers <paramref name="result"/> (a typed container problem) instead of
+    /// the database's listing. Applied when the call returns, so it can be set while that call is held by a gate.
+    /// </summary>
+    public void ScriptNextList(long? folderId, ProjectContentListResult result) => _scriptedLists[List(folderId)] = result;
+
+    /// <summary>Phase 29: the next move (folder, link or note) answers <paramref name="outcome"/> without writing (an outcome a drop cannot provoke).</summary>
+    public void ScriptNextMove(ContentMoveOutcome outcome) => _scriptedMoves.Enqueue(outcome);
+
+    private int _moveCalls;
+    private int _contentStateCalls;
+
+    /// <summary>Phase 29: move calls (folder, link and note) so far — exactly one per accepted drop.</summary>
+    public int MoveCalls => Volatile.Read(ref _moveCalls);
+
+    /// <summary>Phase 29: source reconcile reads ("contentState") so far.</summary>
+    public int ContentStateCalls => Volatile.Read(ref _contentStateCalls);
+
+    private Task<ContentMoveOutcome> Move(string key, Func<Task<ContentMoveOutcome>> call)
+    {
+        Interlocked.Increment(ref _moveCalls);
+        return _scriptedMoves.TryDequeue(out var scripted)
+            ? Gated(key, () => Task.FromResult(scripted), readFirst: false)
+            : Gated(key, call, readFirst: false);
+    }
+
     /// <summary>Teardown: releases every gate this store handed out that is still held.</summary>
     public void ReleaseAll()
     {
@@ -30,8 +67,11 @@ internal sealed class GatedProjectContentStore(IProjectContentStore inner) : IPr
 
     public static string List(long? folderId) => folderId is { } id ? $"list:{id}" : "list:root";
 
-    public Task<ProjectContentListResult> ListAsync(long projectNodeId, long? folderId, CancellationToken cancellationToken = default) =>
-        Gated(List(folderId), () => inner.ListAsync(projectNodeId, folderId, CancellationToken.None));
+    public async Task<ProjectContentListResult> ListAsync(long projectNodeId, long? folderId, CancellationToken cancellationToken = default)
+    {
+        var result = await Gated(List(folderId), () => inner.ListAsync(projectNodeId, folderId, CancellationToken.None));
+        return _scriptedLists.TryRemove(List(folderId), out var scripted) ? scripted : result;
+    }
 
     public Task<ProjectFolder> CreateFolderAsync(long projectNodeId, long? parentFolderId, string name, CancellationToken cancellationToken = default) =>
         Gated("createFolder", () => inner.CreateFolderAsync(projectNodeId, parentFolderId, name, cancellationToken), readFirst: false);
@@ -60,14 +100,15 @@ internal sealed class GatedProjectContentStore(IProjectContentStore inner) : IPr
             ? handler(projectNodeId, folderId)
             : Gated("containerPath", () => inner.GetContainerPathAsync(projectNodeId, folderId, CancellationToken.None));
 
+    /// <summary>Key "moveTargets" (Phase 29): Move to…'s destination read (snapshot when called, delivered on release).</summary>
     public Task<IReadOnlyList<WorkspaceFolderPath>> ListFolderMoveTargetsAsync(long projectNodeId, long? movingFolderId, CancellationToken cancellationToken = default) =>
-        inner.ListFolderMoveTargetsAsync(projectNodeId, movingFolderId, cancellationToken);
+        Gated("moveTargets", () => inner.ListFolderMoveTargetsAsync(projectNodeId, movingFolderId, CancellationToken.None));
 
     public Task<ContentMoveOutcome> MoveFolderAsync(long folderId, long? expectedParentFolderId, long? targetParentFolderId, CancellationToken cancellationToken = default) =>
-        Gated("moveFolder", () => inner.MoveFolderAsync(folderId, expectedParentFolderId, targetParentFolderId, cancellationToken), readFirst: false);
+        Move("moveFolder", () => inner.MoveFolderAsync(folderId, expectedParentFolderId, targetParentFolderId, cancellationToken));
 
     public Task<ContentMoveOutcome> MoveLinkAsync(long linkId, long? expectedFolderId, long? targetFolderId, CancellationToken cancellationToken = default) =>
-        Gated("moveLink", () => inner.MoveLinkAsync(linkId, expectedFolderId, targetFolderId, cancellationToken), readFirst: false);
+        Move("moveLink", () => inner.MoveLinkAsync(linkId, expectedFolderId, targetFolderId, cancellationToken));
 
     public static string Note(long noteId) => $"getNote:{noteId}";
 
@@ -90,11 +131,14 @@ internal sealed class GatedProjectContentStore(IProjectContentStore inner) : IPr
         Gated("saveNoteAsNew", () => inner.SaveNoteAsNewAsync(originalNoteId, projectNodeId, lastKnownFolderId, draft, cancellationToken), readFirst: false);
 
     public Task<ContentMoveOutcome> MoveNoteAsync(long noteId, long? expectedFolderId, long? targetFolderId, CancellationToken cancellationToken = default) =>
-        Gated("moveNote", () => inner.MoveNoteAsync(noteId, expectedFolderId, targetFolderId, cancellationToken), readFirst: false);
+        Move("moveNote", () => inner.MoveNoteAsync(noteId, expectedFolderId, targetFolderId, cancellationToken));
 
     /// <summary>Key "contentState": the fresh read after a refused Rename / Edit / Move (snapshot taken when called, delivered on release).</summary>
-    public Task<ContentState?> GetContentStateAsync(ContentRef item, CancellationToken cancellationToken = default) =>
-        Gated("contentState", () => inner.GetContentStateAsync(item, CancellationToken.None));
+    public Task<ContentState?> GetContentStateAsync(ContentRef item, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _contentStateCalls);
+        return Gated("contentState", () => inner.GetContentStateAsync(item, CancellationToken.None));
+    }
 
     /// <summary>Key "countTrash": the confirmation count (snapshot taken when called, delivered on release).</summary>
     public Task<TrashCount> CountTrashSetAsync(ContentRef item, CancellationToken cancellationToken = default) =>
@@ -151,7 +195,7 @@ internal sealed class GatedProjectContentStore(IProjectContentStore inner) : IPr
         if (!_gates.TryRemove(key, out var gate))
             return await call();
 
-        Task<T>? early = readFirst ? call() : null;
+        Task<T>? early = readFirst || gate.CommitFirst ? call() : null; // a CommitFirst write commits now; its result is delivered later
         if (early is not null)
             await Task.WhenAny(early);
         gate.Entered.Set();

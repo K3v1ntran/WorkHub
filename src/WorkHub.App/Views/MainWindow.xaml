@@ -1555,7 +1555,8 @@
                             </Border.ContextMenu>
                             <WrapPanel x:Name="ContentHeaderRow">
                                 <ItemsControl x:Name="ContentBreadcrumb" Margin="0,1,12,1" VerticalAlignment="Center" ItemsSource="{Binding Breadcrumb}"
-                                              AutomationProperties.Name="Content location" Focusable="False">
+                                              AutomationProperties.Name="Content location" Focusable="False"
+                                              AllowDrop="True" DragEnter="Content_DragOver" DragOver="Content_DragOver" Drop="Content_Drop">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <WrapPanel />
@@ -1845,7 +1846,11 @@
                                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionMode="Single"
                                       MouseDoubleClick="ContentList_MouseDoubleClick" PreviewKeyDown="ContentList_PreviewKeyDown"
-                                      SelectionChanged="ContentList_SelectionChanged">
+                                      SelectionChanged="ContentList_SelectionChanged"
+                                      PreviewMouseLeftButtonDown="ContentList_PreviewMouseLeftButtonDown"
+                                      PreviewMouseLeftButtonUp="ContentList_PreviewMouseLeftButtonUp"
+                                      PreviewMouseMove="ContentList_PreviewMouseMove"
+                                      AllowDrop="True" DragEnter="Content_DragOver" DragOver="Content_DragOver" Drop="Content_Drop">
                                 <ListView.ItemContainerStyle>
                                     <Style TargetType="ListViewItem" BasedOn="{StaticResource ListRow}">
                                         <Setter Property="Padding" Value="8,5" />

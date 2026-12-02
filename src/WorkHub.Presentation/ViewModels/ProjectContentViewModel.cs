@@ -59,7 +59,7 @@ public sealed class ContentCrumbViewModel : ObservableObject
 /// </list>
 /// Nothing here creates, moves, renames or deletes files or folders on disk.
 /// </summary>
-public sealed class ProjectContentViewModel : ObservableObject
+public sealed partial class ProjectContentViewModel : ObservableObject
 {
     private readonly ProjectContentService _content;
     private readonly ILinkHealthChecker _checker;
@@ -127,7 +127,7 @@ public sealed class ProjectContentViewModel : ObservableObject
         NewNoteCommand = new AsyncRelayCommand(NewNoteAsync, () => IsReady, onError);
         OpenCommand = new AsyncRelayCommand(OpenAsync, HasSelection, onError);
         EditCommand = new AsyncRelayCommand(EditAsync, HasSelection, onError);
-        MoveCommand = new AsyncRelayCommand(MoveAsync, HasSelection, onError);
+        MoveCommand = new AsyncRelayCommand(MoveAsync, () => HasSelection() && !IsWriteBusy, onError); // Phase 29 §5.4: not while a write (a drop) holds the slot
         CheckCommand = new AsyncRelayCommand(CheckSelectedAsync, () => IsReady && SelectedItem is { IsLink: true, IsChecking: false }, onError);
         CheckAllCommand = new AsyncRelayCommand(CheckAllAsync, () => IsReady && !IsCheckingAll && Items.Any(i => i.IsLink), onError);
         StopCheckingCommand = new RelayCommand(StopChecking, () => IsCheckingAll || Items.Any(i => i.IsChecking));
@@ -366,6 +366,7 @@ public sealed class ProjectContentViewModel : ObservableObject
                 return;
             _isWriteBusy = value;
             OnPropertyChanged();
+            MoveCommand.RaiseCanExecuteChanged();
             MoveToTrashCommand.RaiseCanExecuteChanged();
             UndoCommand.RaiseCanExecuteChanged();
             Trash.RaiseCommands();
@@ -554,13 +555,7 @@ public sealed class ProjectContentViewModel : ObservableObject
 
         if (result.Listing is not { } listing)
         {
-            ContainerMessage = result.Problem switch
-            {
-                ContentContainerProblem.ProjectNotFound => "This project no longer exists.",
-                ContentContainerProblem.ProjectTrashed => WorkspaceService.ProjectInTrash,
-                ContentContainerProblem.FolderTrashed => "This folder is in the Trash.",
-                _ => "This folder no longer exists.",
-            };
+            ContainerMessage = ContainerProblemText(result.Problem);
             OnPropertyChanged(nameof(IsFolderMissing));
             IsLoading = false;
             if (result.Problem == ContentContainerProblem.ProjectTrashed)
@@ -588,6 +583,15 @@ public sealed class ProjectContentViewModel : ObservableObject
         if (listing.ProjectArchived && !_isDeactivated)
             ProjectArchivedObserved?.Invoke();
     }
+
+    /// <summary>The message the content pane shows for a container that cannot be listed (the load flow; Phase 29 R2b reuses it).</summary>
+    internal static string ContainerProblemText(ContentContainerProblem? problem) => problem switch
+    {
+        ContentContainerProblem.ProjectNotFound => "This project no longer exists.",
+        ContentContainerProblem.ProjectTrashed => WorkspaceService.ProjectInTrash,
+        ContentContainerProblem.FolderTrashed => "This folder is in the Trash.",
+        _ => "This folder no longer exists.",
+    };
 
     /// <summary>
     /// Search reveal (Phase 6 proposal §4.6): opens <paramref name="containerFolderId"/> with the normal navigation (which
@@ -773,12 +777,16 @@ public sealed class ProjectContentViewModel : ObservableObject
 
     private async Task MoveAsync()
     {
-        var item = SelectedItem!;
+        // Phase 29 §5.4: a direct invocation while a write (a drop) holds the slot opens no dialog and writes nothing.
+        if (IsWriteBusy || !HasSelection() || SelectedItem is not { } item)
+            return;
         var token = CaptureToken();
         var version = _loadVersion;
         var targets = await _content.ListFolderMoveTargetsAsync(ProjectNodeId, item.IsFolder ? item.Id : null);
         if (!ReferenceEquals(SelectedItem, item) || version != _loadVersion)
             return; // the view changed while destinations were loading
+        if (IsWriteBusy)
+            return; // a drop took the slot while the destinations were loading: no dialog
 
         // The observed source container is the one this row was listed in; the dialog sends it unchanged.
         var editor = new ProjectContentMoveViewModel(_content, item.Kind, item.Id, item.Name, item.ContainerId, ProjectName, targets);
