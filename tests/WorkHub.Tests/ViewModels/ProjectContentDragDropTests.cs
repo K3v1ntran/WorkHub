@@ -639,7 +639,7 @@ public sealed class ProjectContentDragDropTests : IDisposable
         Assert.Equal(0, _moveDialogs);
         Assert.Equal(1, Moves);
         Assert.Equal(version, vm.LoadVersion);                                                               // not a navigation
-        Assert.Equal(["F", "L", "K"], Names(vm));                                                            // nothing cleared at its start
+        Assert.Equal(["F", "K", "L"], Names(vm));                                                            // nothing cleared at its start (listing order)
         Assert.Same(k, vm.SelectedItem);
         var busy = RecordBusy(vm);
 
