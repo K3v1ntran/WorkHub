@@ -62,7 +62,10 @@ public enum ContentDropOutcome
     /// <summary>Moved and the list was updated in place from a fresh read; the result banner auto-hides (Phase 26).</summary>
     Moved,
 
-    /// <summary>R2b ReadFailed: moved (committed) but the re-read threw; persistent "… The list could not be updated."</summary>
+    /// <summary>
+    /// R2b ReadFailed: moved (committed) but the re-read threw, or its listing could not be applied; persistent "… The list could not be
+    /// updated."
+    /// </summary>
     MovedListNotUpdated,
 
     /// <summary>R2b ContainerUnavailable: moved (committed) but the shown container can no longer be listed; persistent "Moved …".</summary>
@@ -300,7 +303,30 @@ public sealed partial class ProjectContentViewModel
             return ContentDropOutcome.MovedContainerUnavailable;
         }
 
-        ApplyListingInPlace(listing);
+        try
+        {
+            ApplyListingInPlace(listing);
+        }
+        catch (Exception ex)
+        {
+            // The read succeeded but applying it failed, possibly part way. The Move is committed and is never repeated; the update that
+            // just failed is not run again. Only the moved row is taken out (if it is still shown), and the result is a partial one.
+            _log.Error("The content list could not be updated after a committed drag-and-drop move.", ex); // no names
+            if (!IsEligible(token))
+                return ContentDropOutcome.Superseded; // never touch a newer visit
+            try
+            {
+                RemoveRow(session.Item);
+            }
+            catch (Exception removeFailure)
+            {
+                _log.Error("The moved row could not be removed after a failed list update.", removeFailure); // no names
+            }
+
+            ShowBanner(movedText + ListNotUpdatedNote, BannerKind.Persistent);
+            return ContentDropOutcome.MovedListNotUpdated;
+        }
+
         ShowBanner(movedText, BannerKind.AutoDismiss); // Phase 26: the full success result hides after 5 s
         return ContentDropOutcome.Moved;
     }

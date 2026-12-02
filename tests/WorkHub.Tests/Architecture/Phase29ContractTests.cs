@@ -36,11 +36,51 @@ public sealed class Phase29ContractTests
         return text[s..e];
     }
 
-    /// <summary>The source without line comments (a comment never satisfies or breaks a code assertion).</summary>
-    private static string Code(string source) =>
-        string.Join('\n', source.Split('\n').Select(l => l.Contains("//", StringComparison.Ordinal) && !l.Contains("\"", StringComparison.Ordinal)
-            ? l[..l.IndexOf("//", StringComparison.Ordinal)]
-            : l));
+    /// <summary>
+    /// The source with every comment removed — whole-line and end-of-line <c>//</c> comments (XML doc comments included) and
+    /// <c>/* … */</c> blocks — while string and char literals are kept as they are, so a comment never satisfies or breaks a code
+    /// assertion (for example "before the first await" after <c>BeginWrite();</c>).
+    /// </summary>
+    private static string Code(string source)
+    {
+        var code = new System.Text.StringBuilder(source.Length);
+        for (var i = 0; i < source.Length; i++)
+        {
+            var c = source[i];
+            var next = i + 1 < source.Length ? source[i + 1] : '\0';
+            if (c == '/' && next == '/')
+            {
+                while (i < source.Length && source[i] != '\n')
+                    i++;
+                if (i < source.Length)
+                    code.Append('\n');
+            }
+            else if (c == '/' && next == '*')
+            {
+                var close = source.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = close < 0 ? source.Length : close + 1;
+            }
+            else if (c is '"' or '\'')
+            {
+                var verbatim = c == '"' && i > 0 && source[i - 1] == '@';
+                code.Append(c);
+                for (i++; i < source.Length; i++)
+                {
+                    code.Append(source[i]);
+                    if (!verbatim && source[i] == '\\' && i + 1 < source.Length)
+                        code.Append(source[++i]);
+                    else if (source[i] == c)
+                        break;
+                }
+            }
+            else
+            {
+                code.Append(c);
+            }
+        }
+
+        return code.ToString();
+    }
 
     [Fact]
     public void TG29_C1_ContentListAndBreadcrumbWireTheHandlers_TheTreeIsUnchanged()
@@ -114,8 +154,10 @@ public sealed class Phase29ContractTests
     [Fact]
     public void TG29_C4_TheDropHandlerReportsTheSynchronousDecision_NoAwaitBeforeTheEffect()
     {
-        var code = CodeBehind();
-        Assert.Contains("private void Content_Drop(object sender, DragEventArgs e)", code, StringComparison.Ordinal);    // synchronous
+        // Both entry points are synchronous by signature (no async, no Task) and contain no await in their code (comments ignored).
+        var code = Code(CodeBehind());
+        Assert.Contains("private void Content_Drop(object sender, DragEventArgs e)", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("async void Content_Drop(", code, StringComparison.Ordinal);
         var drop = Between(code, "private void Content_Drop(", "\n    }");
         Assert.DoesNotContain("await", drop, StringComparison.Ordinal);
         Assert.Equal(1, CountOf(drop, "e.Effects = ToWpf(content.Drop(drag, ContentDropTarget(e)));"));
@@ -123,8 +165,11 @@ public sealed class Phase29ContractTests
         var over = Between(code, "private void Content_DragOver(", "\n    }");
         Assert.Contains("content.CanDrop(drag, ContentDropTarget(e))", over, StringComparison.Ordinal);
 
-        var source = ViewModel("ProjectContentViewModel.DragDrop.cs");
-        var entry = Between(source, "public WorkspaceDropEffect Drop(", "/// <summary>Tests: <see cref=\"Drop\"/>");
+        var source = Code(ViewModel("ProjectContentViewModel.DragDrop.cs"));
+        Assert.Contains("public WorkspaceDropEffect Drop(ContentDragSession? session, object? target)", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("async WorkspaceDropEffect Drop(", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Task<WorkspaceDropEffect> Drop(", source, StringComparison.Ordinal);
+        var entry = Between(source, "public WorkspaceDropEffect Drop(", "internal Task<ContentDropOutcome> DropAsync(");
         Assert.DoesNotContain("await", entry, StringComparison.Ordinal);
         var check = entry.IndexOf("TryResolveDrop(session, target,", StringComparison.Ordinal);
         var slot = entry.IndexOf("BeginWrite();", StringComparison.Ordinal);

@@ -717,6 +717,52 @@ public sealed class ProjectContentDragDropTests : IDisposable
         Assert.Single(_log.Errors);
     });
 
+    [Fact]
+    public Task CD13c_ApplyFailureAfterASuccessfulRead_MoveKept_PersistentPartialBanner_OneMove_SlotHeldUntilHandled() => InContext(async () =>
+    {
+        var f = await Folder("F");
+        var l = await Link("L");
+        await Link("K");
+        var vm = await Opened();
+        var move = _store.HoldCommitted("moveLink");
+        var reread = _store.Hold(GatedProjectContentStore.List(null));
+        Assert.Equal(WorkspaceDropEffect.Move, vm.Drop(Session(vm, "L"), Row(vm, "F")));
+        move.WaitEntered();
+        Assert.Equal(f.Id, await ContainerOf(ContentKind.Link, l.Id));                                      // committed while held
+        move.Release();
+        reread.WaitEntered();
+        Assert.True(vm.IsWriteBusy);
+        Assert.Equal(f.Id, await ContainerOf(ContentKind.Link, l.Id));
+        var busy = RecordBusy(vm);
+
+        // A controlled failure in the apply step: the first list change the apply makes throws once (the read itself succeeds).
+        var armed = true;
+        vm.Items.CollectionChanged += (_, _) =>
+        {
+            if (!armed)
+                return;
+            armed = false;
+            throw new InvalidOperationException("apply failed");
+        };
+
+        reread.Release();
+        Assert.Equal(ContentDropOutcome.MovedListNotUpdated, await vm.CurrentDrop);                          // the Drop task does not fault
+
+        Assert.False(armed);                                                                                 // the failure did happen
+        Assert.Equal("Moved “L” to “F”. The list could not be updated.", vm.BannerMessage);
+        Assert.DoesNotContain("Nothing was changed", vm.BannerMessage, StringComparison.Ordinal);
+        Assert.False(vm.BannerAutoDismiss.IsArmed);
+        FireAllTimers();                                                                                     // past the 5-second mark
+        Assert.Equal("Moved “L” to “F”. The list could not be updated.", vm.BannerMessage);
+        Assert.DoesNotContain("L", Names(vm));
+        Assert.Equal(f.Id, await ContainerOf(ContentKind.Link, l.Id));
+        Assert.Equal(1, Moves);
+        Assert.Contains(busy, entry => entry.StartsWith("BannerMessage:", StringComparison.Ordinal));
+        Assert.All(busy, entry => Assert.EndsWith(":True", entry, StringComparison.Ordinal));               // held while handled
+        Assert.False(vm.IsWriteBusy);                                                                        // released after
+        Assert.Equal(["The content list could not be updated after a committed drag-and-drop move."], _log.Errors);
+    });
+
     public static TheoryData<ContentContainerProblem, string> UnavailableContainers => new()
     {
         { ContentContainerProblem.FolderTrashed, "This folder is in the Trash." },                           // (i)
