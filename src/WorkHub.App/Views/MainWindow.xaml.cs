@@ -661,11 +661,49 @@ public partial class MainWindow : Window
     /// <summary>
     /// §5.3: the data under the pointer NOW — the row or breadcrumb segment whose element the event came from (a recycled container carries
     /// its current item), or null for anything else (empty space, a scroll bar, the header). The view model decides whether it is a target.
+    /// One resolver serves DragEnter/DragOver and Drop, so the effect shown is the one the drop acts on.
     /// </summary>
-    private static object? ContentDropTarget(DragEventArgs e)
+    private object? ContentDropTarget(DragEventArgs e)
     {
-        for (var d = e.OriginalSource as DependencyObject; d is not null;
-             d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        var source = e.OriginalSource as DependencyObject;
+        return IsWithin(source, ContentBreadcrumb) ? BreadcrumbDropTarget(source, ContentBreadcrumb) : RowDropTarget(source);
+    }
+
+    private static DependencyObject? DropTreeParent(DependencyObject d) =>
+        d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+
+    private static bool IsWithin(DependencyObject? element, DependencyObject scope)
+    {
+        for (var d = element; d is not null; d = DropTreeParent(d))
+        {
+            if (ReferenceEquals(d, scope))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// GT29-2 fix: a breadcrumb target is the crumb BUTTON that contains the element under the pointer, found inside
+    /// <c>ContentBreadcrumb</c> only. The button's text is a TextBlock whose DataContext is the name string (its ContentPresenter's
+    /// content), so stopping at the first element made the text "no drop" while the button's padding was "Move". Text and padding of one
+    /// button now give the same crumb; the separator, the gaps between buttons and the panel itself have no crumb button and give null.
+    /// </summary>
+    private static ContentCrumbViewModel? BreadcrumbDropTarget(DependencyObject? source, DependencyObject breadcrumb)
+    {
+        for (var d = source; d is not null && !ReferenceEquals(d, breadcrumb); d = DropTreeParent(d))
+        {
+            if (d is Button button)
+                return button.DataContext as ContentCrumbViewModel;
+        }
+
+        return null;
+    }
+
+    /// <summary>The row path: the first element above the source decides — a row's item or null (empty space, a scroll bar, the header).</summary>
+    private static object? RowDropTarget(DependencyObject? source)
+    {
+        for (var d = source; d is not null; d = DropTreeParent(d))
         {
             var context = d switch
             {
@@ -674,7 +712,7 @@ public partial class MainWindow : Window
                 _ => null,
             };
             if (d is FrameworkElement or FrameworkContentElement)
-                return context is ProjectContentItemViewModel or ContentCrumbViewModel ? context : null;
+                return context as ProjectContentItemViewModel;
         }
 
         return null;

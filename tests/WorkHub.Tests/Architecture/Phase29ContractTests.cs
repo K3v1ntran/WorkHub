@@ -215,6 +215,53 @@ public sealed class Phase29ContractTests
         Assert.DoesNotContain("Nothing was changed", Code(core), StringComparison.Ordinal);                 // no literal of its own in the core
     }
 
+    /// <summary>
+    /// GT29-2 regression (the crumb's text was "no drop", its padding "Move"). The test project has no WPF, so this proves the resolver's
+    /// shape and the template it relies on; the real hit behaviour (text and padding of one crumb both Move, the drop lands) is GT29-2.
+    /// </summary>
+    [Fact]
+    public void TG29_C6_ABreadcrumbTargetIsTheCrumbButtonContainingTheElement_TextAndPaddingAlike()
+    {
+        // The template: the name is the Button's string Content, so the text is a TextBlock whose DataContext is that string, not the
+        // crumb — only the Button carries the crumb. The separator is a sibling of the Button, outside it.
+        var main = XDocument.Load(RepoFile("src", "WorkHub.App", "Views", "MainWindow.xaml"));
+        var template = Named(main, "ContentBreadcrumb").Descendants(P + "DataTemplate").Single();
+        var button = template.Descendants(P + "Button").Single();
+        Assert.Equal("{Binding Name}", (string?)button.Attribute("Content"));
+        Assert.Empty(button.Elements());
+        var separator = template.Descendants(P + "TextBlock").Single(e => (string?)e.Attribute(X + "Name") == "Separator");
+        Assert.Same(button.Parent, separator.Parent);
+
+        var code = Code(CodeBehind());
+
+        // One resolver for both events, dispatching breadcrumb events to the crumb-button path.
+        Assert.Contains("content.CanDrop(drag, ContentDropTarget(e))", Between(code, "private void Content_DragOver(", "\n    }"), StringComparison.Ordinal);
+        Assert.Contains("content.Drop(drag, ContentDropTarget(e))", Between(code, "private void Content_Drop(", "\n    }"), StringComparison.Ordinal);
+        var resolver = Between(code, "private object? ContentDropTarget(DragEventArgs e)", "\n    }");
+        Assert.Contains("IsWithin(source, ContentBreadcrumb) ? BreadcrumbDropTarget(source, ContentBreadcrumb) : RowDropTarget(source)", resolver, StringComparison.Ordinal);
+
+        // The crumb path: walk up from the element under the pointer (a TextBlock of the text, the Border of the padding) to the first
+        // Button, never past ContentBreadcrumb, and take ONLY that Button's DataContext. No other element's DataContext is read, so the
+        // text's string DataContext cannot end the walk; the separator / gaps / panel reach the scope without a Button and give null.
+        var crumb = Between(code, "private static ContentCrumbViewModel? BreadcrumbDropTarget(DependencyObject? source, DependencyObject breadcrumb)", "\n    }");
+        Assert.Contains("d is not null && !ReferenceEquals(d, breadcrumb); d = DropTreeParent(d)", crumb, StringComparison.Ordinal);
+        Assert.Contains("if (d is Button button)", crumb, StringComparison.Ordinal);
+        Assert.Contains("return button.DataContext as ContentCrumbViewModel;", crumb, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(crumb, "DataContext"));
+        Assert.Equal(2, CountOf(crumb, "return "));                                                        // the Button's crumb, or null
+        Assert.Contains("return null;", crumb, StringComparison.Ordinal);
+
+        // The scope check reaches ContentBreadcrumb through the same parent walk (visual, then logical).
+        var within = Between(code, "private static bool IsWithin(DependencyObject? element, DependencyObject scope)", "\n    }");
+        Assert.Contains("if (ReferenceEquals(d, scope))", within, StringComparison.Ordinal);
+        Assert.Contains("d = DropTreeParent(d)", within, StringComparison.Ordinal);
+
+        // The row path is unchanged in kind (first element decides) and no longer yields a crumb.
+        var row = Between(code, "private static object? RowDropTarget(DependencyObject? source)", "\n    }");
+        Assert.Contains("return context as ProjectContentItemViewModel;", row, StringComparison.Ordinal);
+        Assert.DoesNotContain("ContentCrumbViewModel", row, StringComparison.Ordinal);
+    }
+
     private static int CountOf(string text, string value)
     {
         var count = 0;
