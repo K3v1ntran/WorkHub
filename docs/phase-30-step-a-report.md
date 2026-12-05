@@ -3,6 +3,9 @@
 Status: **step A complete, awaiting Codex review.** Nothing in this report changes a status by itself. Step B has not started.
 No product code was changed, and there was no merge, `main` push, tag or release.
 
+**Follow-up at `98ecde6` (§10):** Phase 14 d and f fixed and re-run, Phase 15 G2 and G7 evidence completed. Sections 1–9 below
+stay as written at `6f58807`.
+
 - **Verification SHA:** `6f588072c21b7f7fa88c292ef90c99855ee1869d` on `codex/phase-30-roadmap`. It is the test commit: the opt-in P3
   test under P30-Q4 (d).
 - **Baseline:** `61b7d324f2b091e200e55f28156dd3c41c450c67` (proposal Revision 2).
@@ -390,6 +393,139 @@ document.
 4. **P3 FAIL (§7):** investigate the base search timing at the feasibility scale (the tagless control fails too), or re-set the
    budget or host. Phase 17 cannot be "verified" while P3 fails.
 5. **Step B:** start only after this report is approved (VT-7).
+
+## 10. Follow-up at `98ecde6`: Phase 14 d and f fixed and re-run; Phase 15 G2 and G7 evidence
+
+Requested after the step A review. Sections 1–9 stay as written: their evidence is tied to `6f58807` and stays in `<E>`. The A0
+and D10 results are unchanged. The S10/S11 Copy/Move variant mapping of §5.2 is **approved**. P3 stays **FAIL** on performance
+(§7), even though all 10 queries matched on `(Kind, Id)` and `Truncated` across the two engines; P3 was not re-run. Step B has not
+started; there was no merge, `main` push, tag or release.
+
+### 10.1 Identity
+
+- **Fix commit (the verification SHA):** `98ecde6db55b083edac450cd269a83bd197276e8` on `codex/phase-30-roadmap`, parent
+  `818d9a8`. Product code and tests only; the commit that carries this section changes only this report.
+- **Build:** clean worktree `C:\WorkHubTest11\wt-p30-98ecde6` (detached at `98ecde6`, `git status` empty, committed
+  `Directory.Build.props` with Version 1.1.0; the local Version diff of the main checkout was not part of it). `dotnet build
+  WorkHub.sln` in Debug and Release: 0 warnings, 0 errors.
+- **GUI binaries (Release, SHA-256; also in each kit's `evidence-gui.txt`):**
+  - `WorkHub.exe` `4E405C15F4DBE92E7D365566D5E86A9BC9F023E317A3114C924C9AD73760B4A8`
+  - `WorkHub.dll` `0ABC87CFD80715E06F9509566AFC4DDA692D3430877A4341D827338373DD6FE0`
+  - `WorkHub.Presentation.dll` `9BF5D3FE102F32CBF858B3CFE657047AFB1B1BABDFEC747BC865A0F0DA2D7753`
+  - `WorkHub.Infrastructure.dll` `389CDDAA858604B73D5B5A8E61A26130706B5CCA55C75068C48C05F808314A75`
+  - `WorkHub.Core.dll` `FBC2AEA02D63F9D3B46DDF04A5ED5438B8A1045A8493A7697B5E1C030A9E750E`
+- **Evidence root (outside the repository):** `C:\WorkHubTest11\evidence\p30-followup-98ecde6\` (written `<F>` below):
+  `tests\` (TRX, logs, the run script, the A1 reconciliation), `gui\p14\` and `gui\p15\` (scripts, `evidence-gui.txt`, images),
+  `build\`, and `evidence.sha256`.
+- **Test profiles (synthetic only, created new by the kits):** `C:\WorkHubTest11\roots\p30-fu-p14-98ecde6` (Phase 14 seed) and
+  `C:\WorkHubTest11\roots\p30-fu-p15-98ecde6` (Phase 15 seed). Every window was started through the worktree's
+  `tools\dev\Start-WorkHubIsolated.ps1`. Before any input, the process's executable path and exact `--data-root` were verified (and
+  verified again at each step). Images are PrintWindow captures of WorkHub windows only. All windows were closed normally. Final
+  state of both profiles: integrity `ok`, 0 foreign-key rows, `user_version` 10.
+
+### 10.2 The fixes
+
+- **d — the purge refusal disappeared with the view.** The Trash view set "This project is in the Trash. Nothing was deleted." as
+  its own notice, then asked the Workspace area to reconcile. The reconcile removes the Project and closes the content view, so the
+  notice went with it, and only the generic "This item's folder is in the Trash." banner remained.
+  - **Fix:** both refusal paths of `ProjectTrashViewModel.PurgeAsync` (refused at preview, and refused at commit) hand the result to
+    a new `ProjectContentViewModel.ObserveProjectTrashed(string)`. The Workspace area runs the same reconcile. When the view was
+    closed by it, the area shows the result as its persistent banner (`WorkspaceAreaViewModel.ReconcileTrashedProjectAsync`).
+  - **Kept:** the reconcile and the closing of the content area. `CurrentReconciliation` now covers the banner step too. The other
+    `ObserveProjectTrashed()` callers are unchanged.
+- **f — the dependent row's second line ran past the dialog's right edge.**
+  - **Fix:** in `PurgeConfirmationWindow.xaml`, "inside “…” from …" is now one wrapping TextBlock (`LocationText`, AutomationId
+    `PurgeEntryLocation`), with the whole text as its tooltip. The first line is a WrapPanel, so its parts also stay inside the row.
+  - **Kept:** the depth indentation (16 DIP per level), the name's ellipsis with its tooltip, and both buttons.
+
+### 10.3 Automated tests at `98ecde6` (clean worktree, Debug and Release; `<F>\tests\`)
+
+| Group | Debug | Release |
+| --- | --- | --- |
+| `ProjectTrashPurgeReconcileTests` (new d regression, 4 results) | 4 / 4 passed | 4 / 4 passed |
+| Phase 14 A1 classes (same filter as §4.1) | 103 / 103 passed: expected list **102 / 102** matched-passed + 1 extra (the new f contract test) | same |
+| Reconcile callers: `FolderLifecycleViewModelTests`, `ProjectContentDragDropTests`, `Phase29ContractTests`, `ProjectTrashViewModelTests`, `ProjectArchiveViewModelTests` | 156 / 156 passed | 156 / 156 passed |
+
+**What the tests prove:**
+- **d (view models, real SQLite):** a second `WorkspaceService` plays window 2. In each case the purge is refused, the content view
+  is closed, the Project leaves the tree, and the Workspace banner reads "This project is in the Trash. Nothing was deleted."
+  after the reconcile has settled. The database is identical to its state before Confirm, and no PreDelete file exists. The cases:
+  - window 2 trashes the ancestor folder while the confirmation is open;
+  - window 2 trashes the Project itself while the confirmation is open;
+  - the folder was trashed before Delete was clicked (refused at preview; no dialog is shown).
+- **Control case:** a reconcile without a handed-over result keeps its own banner ("This item's folder is in the Trash.").
+- **Without the fix:** the 3 refusal cases fail and the control passes (checked once by reverting the one wiring line locally).
+- **f (layout contract):** the XAML has `LocationText` with `TextWrapping="Wrap"`, the same text as tooltip and no `MaxWidth`; no
+  horizontal StackPanel is left in the row; the rows' ScrollViewer keeps horizontal scrolling disabled.
+- **f (text):** `LocationText` reads "inside “FB” from Project P › FB (in the Trash)".
+- **Not proven by these tests:** pixels and real input. Those were confirmed in WPF below.
+
+### 10.4 GUI results at `98ecde6` (Release)
+
+| Case | Evidence | Result |
+| --- | --- | --- |
+| **d** two windows, same profile | see below | **PASS** |
+| **f** deep dependent closure | see below | **PASS** |
+| **G2** Move → Open destination, Restore | see below | **PASS** |
+| **G7** no Undo after Copy / Move | see below | **PASS** |
+
+**d** (`<F>\gui\p14\02-case-d.ps1`, `evidence-gui.txt`, `d-window1-after-refusal.png`)
+- **Setup:** window 1 (pid 25868) opened "Delete permanently?" for "Another old note" in Alpha with real clicks. Window 2 (pid 41268,
+  same profile) moved the Workspace folder above Alpha to the Workspace Trash; that commit changed 1 row.
+- **Confirm:** a real click on Confirm in window 1's still-open dialog.
+- **Message:** 2.5 s after the dialog closed, the reconcile had closed the content area, and the Workspace banner read **"This
+  project is in the Trash. Nothing was deleted."** It still read the same 10.9 s after Confirm, with no input in between. The
+  content banner and the Trash notice were not shown, and no dialog was open. The image shows the banner, the test data root, and
+  the tree without the trashed folder.
+- **Database:** identical to the state right after window 2's commit (0 removed, 0 added). "Another old note" is still present.
+  Integrity `ok`, 0 foreign-key rows.
+- **PreDelete:** 0 files before Confirm, 0 after.
+- **App log:** exactly one new purge line, `Project Trash purge (SelectedEntries): Refused (ProjectTrashed), nothing deleted.`
+
+**f** (`<F>\gui\p14\01-case-f.ps1`, `evidence-gui.txt`, `f-confirmation-deep-closure.png`)
+- **Fixture:** the same as step A b/f. A real click selected "Drafts – a deliberately long …" and a real Ctrl+click added "Old
+  note". The confirmation listed 5 entries: 2 folders, 0 links, 3 notes.
+- **Bounds:** the rows area was 611 px wide (right edge 3896, dialog right edge 3951). All 5 location lines stayed inside it:
+  - the depth-1 rows wrapped to 5 lines;
+  - the depth-2 row, "Deep note inside Specifications" (indented 2 × 20 px from the root rows at this display scale), wrapped to
+    about 6 lines and ends "… › Specifications and reference material (synthetic, long name) (in the Trash)".
+- **Full text:** UIA reads each line's whole text, and its tooltip (HelpText) carries the same text.
+- **Buttons:** Cancel and Delete permanently are enabled, on screen, and inside the dialog.
+- **Image:** the window-only image shows the depth-2 row and both buttons. The fifth row ("Old note") is reached with the list's
+  vertical scroll bar.
+- **Cancel:** the database was unchanged and no PreDelete file was made.
+- **Not counted:** two earlier attempts in the same log. One stopped at a helper named like a PowerShell alias, and the other read
+  and cancelled that same dialog. Nothing was confirmed in either. The log notes this.
+
+**G2** (`<F>\gui\p15\01-g7-g2.ps1`, `evidence-gui.txt`, `g2-open-destination.png`)
+- **Move:** "Build server" moved to Beta Tools › Inbox. Notice: "Moved “Build server” to Beta Tools › Inbox. The original is in the
+  Trash of Alpha Portal …". Alpha went from "Trash (3)" to "Trash (4)", and the row left the listing.
+- **Open destination:** the breadcrumb elements, read in order through UIA, were **"Beta Tools › Inbox"** (before the click: the
+  Alpha name). The selected row was **"Build server"**. The window image shows the path and the selected row.
+- **Restore:** "Restored “Build server” to Alpha Portal …". The original (Id 1) is active in Alpha. The copy (Id 7) is unchanged and
+  active in Beta › Inbox. Integrity `ok`.
+
+**G7** (same script)
+- **Read when:** right after each dialog closed and its notice appeared, before any navigation or Dismiss.
+- **After Copy** ("Copied “Specs – …” (7 items) to Shelf › Gamma › Incoming."; 0 rows removed, 7 added): Open destination visible
+  **True**, Dismiss visible **True**, Undo visible **False**.
+- **After Move:** Open destination visible **True**, Dismiss visible **True**, Undo visible **False**.
+- **Dismiss element:** the notice's Dismiss button has the UIA name "Dismiss destination notice". The visible "Dismiss" that was
+  read is its content text.
+
+**Phase 15 discrepancies for Codex:** none found. The step A G2 note (breadcrumb read empty) came from the driver: it read the
+breadcrumb's list items, and the breadcrumb is an ItemsControl of buttons. Read as elements, it is complete.
+
+### 10.5 Proposed status of conditions 1–2 (for Codex to decide)
+
+| # | Proposed status | Basis |
+| --- | --- | --- |
+| 1 (Phase 14) | **met at `98ecde6`**, if Codex accepts c's second-window route (§4.3 c) | f now PASS and d shows the purge refusal (§10.4); expected list 102/102 in Debug and Release at `98ecde6`; GUI a, b, c, e PASS at `6f58807` on code paths `98ecde6` does not change, except the confirmation row layout re-run in f. Not re-run at `98ecde6`: the full Debug / Release suites (A0 was at `6f58807`), and GUI a, b, c and e |
+| 2 (Phase 15) | **met at `6f58807`**, now that the §5.2 mapping is approved | G1–G7 PASS at `6f58807`. G2 and G7 evidence completed at `98ecde6`; the fix commit does not touch Phase 15 code |
+| 3, 4 | unchanged (**Open**) | not in this follow-up |
+
+If Codex wants condition 1 tied to one SHA with full suites, the missing piece is a full Debug and full Release run at `98ecde6`.
+That was not run in this follow-up. `docs/phase-30-proposal.md` is not edited here.
 
 ## Appendix A. Expected lists (written before A0)
 
