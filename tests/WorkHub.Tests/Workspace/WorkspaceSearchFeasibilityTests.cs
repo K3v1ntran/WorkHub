@@ -472,6 +472,137 @@ public sealed class WorkspaceSearchFeasibilityTests(ITestOutputHelper output) : 
     public Task Performance_JapaneseFullWidth() =>
         Performance(Japanese, [("no match", "zzzneedle"), ("broad, many matches", "会議"), ("title + content", "Note 00001 会議"), ("title matches", "Note 0001"), ("project names", "Project 0001"), ("width-folded (abc→ＡＢＣ)", "abc"), ("half-width kana (ｶﾀｶﾅ→カタカナ)", "カタカナ")]);
 
+    /// <summary>
+    /// Phase 30 step A4 / Phase 17 P3 (proposal Revision 2 §5.4): the Japanese / full-width feasibility fixture plus 20 tags on each
+    /// Project (6,000 <c>ProjectTags</c> rows), searched through the product store on Microsoft.Data.Sqlite; every query within the
+    /// recorded 2 s budget (max of 5 runs after one warm-up). The engine and every query's (kind, id) set and Truncated flag go to the
+    /// output; with <c>WORKHUB_P3_OUT</c> (a folder) they are also written as JSON and the fixture database is copied there, so an
+    /// external harness can run the same queries on <c>winsqlite3</c> against the same file.
+    /// </summary>
+    [FeasibilityFact]
+    public async Task Performance_P3_JapaneseFullWidth_20TagsPerProject()
+    {
+        var seed = Stopwatch.StartNew();
+        var projects = Seed(projects: 300, folders: 500, links: 2000, notes: 5000, contentLength: 20_000, Japanese);
+        var tagRows = SeedP3Tags(projects);
+#if DEBUG
+        const string configuration = "Debug";
+#else
+        const string configuration = "Release";
+#endif
+        output.WriteLine($"configuration: {configuration}; fixture: 300 projects, 500 project folders, 2000 links, 5000 notes x 20000 chars (Japanese/full-width), {tagRows} tags (20 per project); seeded in {seed.Elapsed.TotalSeconds:F1} s");
+        var engine = P3Engine();
+        output.WriteLine($"engine: Microsoft.Data.Sqlite (product store); sqlite_version {engine.Version}; compile_options sha256 {engine.OptionsSha256}; module {engine.Module}");
+
+        var store = Store();
+        await store.SearchAsync(Query("warmup"), 200, CancellationToken.None);
+        var results = new List<object>();
+        var budgetFailures = new List<string>();
+        foreach (var (name, text) in P3Queries)
+        {
+            var samples = new List<TimeSpan>();
+            WorkspaceSearchResult? last = null;
+            for (var i = 0; i < Runs; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                last = await store.SearchAsync(Query(text), 200, CancellationToken.None);
+                samples.Add(watch.Elapsed);
+            }
+
+            var pairs = last!.Hits.Select(h => $"{h.Item.Kind}:{h.Item.Id}").Order(StringComparer.Ordinal).ToList();
+            var pairsSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", pairs))));
+            Report($"'{text}' [{name}]", samples, $"hits={last.Hits.Count} truncated={last.Truncated} pairs-sha256={pairsSha}");
+            if (samples.Max() > TimeSpan.FromSeconds(2))
+                budgetFailures.Add($"{name}: max {samples.Max().TotalMilliseconds:F0} ms");
+            results.Add(new
+            {
+                Case = name,
+                Query = text,
+                Ms = samples.Select(s => Math.Round(s.TotalMilliseconds, 1)).ToArray(),
+                Hits = last.Hits.Count,
+                last.Truncated,
+                PairsSha256 = pairsSha,
+                Pairs = pairs,
+            });
+        }
+
+        if (Environment.GetEnvironmentVariable("WORKHUB_P3_OUT") is { Length: > 0 } folder)
+        {
+            Directory.CreateDirectory(folder);
+            var report = new { Engine = "Microsoft.Data.Sqlite (product store)", engine.Version, engine.OptionsSha256, engine.Module, Configuration = configuration, TagRows = tagRows, Results = results };
+            File.WriteAllText(Path.Combine(folder, "p3-mds.json"), System.Text.Json.JsonSerializer.Serialize(report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            using var source = Factory().OpenExisting();
+            using var copy = new SqliteConnection($"Data Source={Path.Combine(folder, "p3-fixture.db")};Pooling=False");
+            copy.Open();
+            source.BackupDatabase(copy);
+        }
+
+        Assert.Equal(300 * ProjectTagRules.MaxPerProject, tagRows);
+        Assert.True(budgetFailures.Count == 0, "over the 2 s budget: " + string.Join("; ", budgetFailures));
+    }
+
+    /// <summary>P3 queries: the Japanese cases of <see cref="Performance_JapaneseFullWidth"/> plus three tag cases (§5.4).</summary>
+    private static readonly (string Case, string Text)[] P3Queries =
+    [
+        ("no match", "zzzneedle"), ("broad, many matches", "会議"), ("title + content", "Note 00001 会議"), ("title matches", "Note 0001"),
+        ("project names", "Project 0001"), ("width-folded (abc→ＡＢＣ)", "abc"), ("half-width kana (ｶﾀｶﾅ→カタカナ)", "カタカナ"),
+        ("tag only", "タグ07"), ("tag and content", "議事録"), ("two words, different tags of one project", "タグ01 タグ03"),
+    ];
+
+    /// <summary>
+    /// 20 tags on each Project from a 40-name pool: Project i gets the 20 pool entries with the parity of i, so odd and even Projects
+    /// differ. Pool entries 0–37 are "タグNN" (only in tags); 38 "議事録メモ" and 39 "仕様書レビュー" also share a word with note content.
+    /// Names and keys follow <see cref="ProjectTagName"/> (the store's key rule); keys are unique per Project.
+    /// </summary>
+    private int SeedP3Tags(IReadOnlyList<long> projects)
+    {
+        var pool = Enumerable.Range(0, 38).Select(k => $"タグ{k:D2}").Append("議事録メモ").Append("仕様書レビュー").ToArray();
+        using var c = _root.Open();
+        using var tx = c.BeginTransaction();
+        using var insert = c.CreateCommand();
+        insert.CommandText = "INSERT INTO ProjectTags (ProjectNodeId, NameKey, Name, CreatedAt) VALUES ($p, $k, $n, $t);";
+        var p = insert.Parameters.Add("$p", SqliteType.Integer);
+        var k = insert.Parameters.Add("$k", SqliteType.Text);
+        var n = insert.Parameters.Add("$n", SqliteType.Text);
+        insert.Parameters.AddWithValue("$t", Db.Now);
+        var rows = 0;
+        for (var i = 0; i < projects.Count; i++)
+        {
+            for (var j = 0; j < ProjectTagRules.MaxPerProject; j++)
+            {
+                var name = pool[(i % 2) + (2 * j)];
+                p.Value = projects[i];
+                n.Value = name;
+                k.Value = ProjectTagName.Key(name);
+                rows += insert.ExecuteNonQuery();
+            }
+        }
+
+        tx.Commit();
+        return rows;
+    }
+
+    private (string Version, string OptionsSha256, string Module) P3Engine()
+    {
+        using var c = Factory().OpenExisting();
+        using var version = c.CreateCommand();
+        version.CommandText = "SELECT sqlite_version();";
+        var v = (string)version.ExecuteScalar()!;
+        using var options = c.CreateCommand();
+        options.CommandText = "PRAGMA compile_options;";
+        var list = new List<string>();
+        using (var reader = options.ExecuteReader())
+        {
+            while (reader.Read())
+                list.Add(reader.GetString(0));
+        }
+
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", list))));
+        var module = Process.GetCurrentProcess().Modules.Cast<ProcessModule>()
+            .FirstOrDefault(m => m.ModuleName.StartsWith("e_sqlite3", StringComparison.OrdinalIgnoreCase) || m.ModuleName.StartsWith("winsqlite3", StringComparison.OrdinalIgnoreCase));
+        return (v, sha, module is null ? "(not found)" : $"{module.FileName} {module.FileVersionInfo.FileVersion}");
+    }
+
     private async Task Performance(string[]? vocabulary, (string Case, string Text)[] queries)
     {
         var seed = Stopwatch.StartNew();
