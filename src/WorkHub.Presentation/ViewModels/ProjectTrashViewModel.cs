@@ -348,9 +348,10 @@ public sealed class ProjectTrashViewModel : ObservableObject
                 return;
             if (!preview.IsReady)
             {
-                Notice = ProjectContentService.PurgeRefusalText(preview.Status);
+                var refusal = ProjectContentService.PurgeRefusalText(preview.Status);
+                Notice = refusal;
                 if (preview.Status == PurgePreviewStatus.ProjectTrashed)
-                    _owner.ObserveProjectTrashed();
+                    _owner.ObserveProjectTrashed(refusal); // the result outlives the view the reconcile closes
                 else if (preview.Status is PurgePreviewStatus.EntryNotFound or PurgePreviewStatus.TrashEmpty)
                     _ = Reload(); // the list was stale; the notice stays
                 return;
@@ -384,9 +385,10 @@ public sealed class ProjectTrashViewModel : ObservableObject
 
             if (IsEligible(version))
             {
-                Notice = ProjectContentService.PurgeResultText(result);
+                var outcome = ProjectContentService.PurgeResultText(result);
+                Notice = outcome;
                 if (result.Refusal == PurgePreviewStatus.ProjectTrashed)
-                    _owner.ObserveProjectTrashed();
+                    _owner.ObserveProjectTrashed(outcome); // the result outlives the view the reconcile closes
                 else if (result.Committed || result.Outcome is PurgeOutcome.ConfirmationStale or PurgeOutcome.Refused)
                     _ = Reload(); // a fresh list; never a new confirmation
             }

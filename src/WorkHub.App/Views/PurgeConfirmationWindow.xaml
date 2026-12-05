@@ -16,7 +16,6 @@
         UseLayoutRounding="True"
         FocusManager.FocusedElement="{Binding ElementName=CancelButton}">
     <Window.Resources>
-        <views:NullToCollapsedConverter x:Key="NullToCollapsed" />
         <views:DepthToIndentConverter x:Key="DependentIndent" Indent="16" />
     </Window.Resources>
     <!--
@@ -45,17 +44,18 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                            <!-- Phase 30 (Phase 14 GUI f): both lines stay inside the indented row at any depth. The first line
+                                 wraps its parts instead of running past the right edge; the second line ("inside … from …") is one
+                                 text that wraps, with the whole text as its tooltip. -->
+                            <WrapPanel Orientation="Horizontal" Margin="0,3,0,0">
                                 <TextBlock Width="46" Foreground="{StaticResource Brush.MutedText}" Text="{Binding KindText}" />
                                 <TextBlock FontWeight="SemiBold" MaxWidth="250" TextTrimming="CharacterEllipsis" Text="{Binding Name}" ToolTip="{Binding Name}" />
                                 <TextBlock Margin="8,0,0,0" Foreground="{StaticResource Brush.MutedText}" Text="{Binding ItemsText}" />
                                 <TextBlock Margin="8,0,0,0" Foreground="{StaticResource Brush.MutedText}" Text="{Binding TrashedAtText}" />
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="46,0,0,2">
-                                <TextBlock Foreground="{StaticResource Brush.MutedText}" Text="{Binding InsideText}" Margin="0,0,8,0"
-                                           Visibility="{Binding InsideText, Converter={StaticResource NullToCollapsed}}" />
-                                <TextBlock Foreground="{StaticResource Brush.MutedText}" MaxWidth="400" TextTrimming="CharacterEllipsis" Text="{Binding FromText}" ToolTip="{Binding FromText}" />
-                            </StackPanel>
+                            </WrapPanel>
+                            <TextBlock Grid.Row="1" Margin="46,0,0,2" Foreground="{StaticResource Brush.MutedText}" TextWrapping="Wrap"
+                                       Text="{Binding LocationText}" ToolTip="{Binding LocationText}"
+                                       AutomationProperties.AutomationId="PurgeEntryLocation" />
                         </Grid>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>

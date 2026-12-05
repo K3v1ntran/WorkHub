@@ -408,6 +408,29 @@ public sealed partial class ProjectContentViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Phase 30 (Phase 14 GUI d): the same as <see cref="ObserveProjectTrashed()"/>, for an operation of this view whose result
+    /// <paramref name="outcomeNotice"/> (for example "This project is in the Trash. Nothing was deleted.") is shown inside the view.
+    /// The Workspace area's reconcile may close this view; it then shows the outcome as its banner, so the result stays visible.
+    /// </summary>
+    internal void ObserveProjectTrashed(string outcomeNotice)
+    {
+        if (_isDeactivated)
+            return;
+        PendingOutcomeNotice = outcomeNotice;
+        ProjectTrashedObserved?.Invoke();
+    }
+
+    /// <summary>Phase 30: the outcome handed over with the last <see cref="ObserveProjectTrashed(string)"/>; read once.</summary>
+    internal string? TakeOutcomeNotice()
+    {
+        var notice = PendingOutcomeNotice;
+        PendingOutcomeNotice = null;
+        return notice;
+    }
+
+    private string? PendingOutcomeNotice { get; set; }
+
+    /// <summary>
     /// Set by the Workspace area: called when a fresh listing says this view's Project is archived (archived by another
     /// window). The content stays listed and writable (A3); the area decides by a fresh typed read. Never called after
     /// deactivation.

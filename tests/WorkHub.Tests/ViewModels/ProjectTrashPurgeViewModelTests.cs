@@ -83,6 +83,7 @@ public sealed class ProjectTrashPurgeViewModelTests : IDisposable
         Assert.True(dialog.HasDependents);
         var nb = dialog.Rows.Single(r => r.Entry.EntryId == _w.E_NB);
         Assert.Equal(("inside “FB”", 1, "from Project P › FB (in the Trash)", "Note"), (nb.InsideText, nb.Depth, nb.FromText, nb.KindText));
+        Assert.Equal("inside “FB” from Project P › FB (in the Trash)", nb.LocationText); // Phase 30: the one wrapped second line
         Assert.Equal(dialog.Preview.Entries.Count, dialog.Rows.Count);
         foreach (var phrase in new[] { "removed from WorkHub's database", "cannot be undone in WorkHub", "Backups\\PreDelete", "other backups still contain these items", "whole database", "not just these items", "are not touched" })
             Assert.Contains(phrase, dialog.ExplanationText);

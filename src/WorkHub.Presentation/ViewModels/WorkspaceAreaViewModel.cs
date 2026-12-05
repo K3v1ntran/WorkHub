@@ -660,7 +660,7 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
         var content = new ProjectContentViewModel(_content, _checker, _dialogs, _log, _checkCache, project.Id, project.Name, noteAutoSave: _noteAutoSave);
         content.BannerClock = BannerClock; // Phase 26: the same clock as the Workspace banner (a test clock in tests)
         var projectId = project.Id;
-        content.ProjectTrashedObserved = () => _ = ReconcileNodeAsync(projectId); // trashed by another window
+        content.ProjectTrashedObserved = () => _ = ReconcileTrashedProjectAsync(content, projectId); // trashed by another window
         content.ProjectArchivedObserved = () => _ = ReconcileNodeAsync(projectId); // archived by another window (its listing says so)
         content.DestinationRequested = item => CurrentDestinationReveal = RevealDestinationAsync(item); // Phase 15: Open destination
         SelectedContent = content;
@@ -2992,6 +2992,23 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     /// </summary>
     internal Task ReconcileNodeAsync(long nodeId, string? missingMessage = null) =>
         CurrentReconciliation = ReconcileNodeCoreAsync(nodeId, missingMessage);
+
+    /// <summary>
+    /// Phase 30 (Phase 14 GUI d): a content view learned that its Project is in the Trash. The reconcile runs as before (it removes
+    /// the Project and closes the view, with its own banner). If the view handed over an operation result (a refused permanent
+    /// deletion: "… Nothing was deleted.") and the reconcile closed the view, that result becomes the Workspace banner, so it stays
+    /// visible after the view is gone. A view that stays open keeps showing the result itself.
+    /// </summary>
+    private Task ReconcileTrashedProjectAsync(ProjectContentViewModel content, long projectId) =>
+        CurrentReconciliation = ReconcileTrashedProjectCoreAsync(content, projectId);
+
+    private async Task ReconcileTrashedProjectCoreAsync(ProjectContentViewModel content, long projectId)
+    {
+        var outcome = content.TakeOutcomeNotice();
+        await ReconcileNodeCoreAsync(projectId, null); // CurrentReconciliation stays this whole task, banner included
+        if (outcome is not null && content.IsDeactivated)
+            BannerMessage = outcome;
+    }
 
     private async Task ReconcileNodeCoreAsync(long nodeId, string? missingMessage)
     {

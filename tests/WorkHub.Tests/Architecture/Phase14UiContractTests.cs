@@ -36,6 +36,24 @@ public sealed class Phase14UiContractTests
     }
 
     [Fact]
+    public void PurgeConfirmation_RowLines_StayInsideTheIndentedRow_TheLocationWraps_WithTheWholeTextAsTooltip()
+    {
+        // Phase 30 (Phase 14 GUI f): at a deep dependent level, "inside … from …" ran past the dialog's right edge.
+        var window = Xaml(@"Views\PurgeConfirmationWindow.xaml");
+        var template = window.Descendants(P + "DataTemplate").Single();
+
+        var location = template.Descendants(P + "TextBlock").Single(t => (string?)t.Attribute("Text") == "{Binding LocationText}");
+        Assert.Equal("Wrap", (string?)location.Attribute("TextWrapping"));
+        Assert.Equal("{Binding LocationText}", (string?)location.Attribute("ToolTip"));
+        Assert.Null(location.Attribute("MaxWidth"));
+        Assert.DoesNotContain(template.Descendants(P + "TextBlock"), t => (string?)t.Attribute("Text") is "{Binding FromText}" or "{Binding InsideText}");
+        Assert.DoesNotContain(template.Descendants(P + "StackPanel"), s => (string?)s.Attribute("Orientation") == "Horizontal"); // the first line wraps too
+        Assert.Single(template.Descendants(P + "WrapPanel"));
+        var scroller = window.Descendants(P + "ScrollViewer").Single();
+        Assert.Null(scroller.Attribute("HorizontalScrollBarVisibility")); // Disabled (the default): rows get the dialog's width
+    }
+
+    [Fact]
     public void ProjectTrashList_AllowsExtendedSelection_AndOffersBothCommands()
     {
         var main = Xaml(@"Views\MainWindow.xaml");

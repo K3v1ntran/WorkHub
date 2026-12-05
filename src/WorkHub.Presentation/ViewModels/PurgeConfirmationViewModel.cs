@@ -27,6 +27,12 @@ public sealed class PurgeConfirmationRowViewModel(PurgeEntryView entry, string? 
     /// <summary>"inside “Drafts”" for an entry trashed separately inside another entry's folder; null otherwise.</summary>
     public string? InsideText => containingName is null ? null : $"inside “{containingName}”";
 
+    /// <summary>
+    /// Phase 30 (Phase 14 GUI f): the row's second line, "inside “Drafts” from Alpha › Drafts (in the Trash)", as one text the
+    /// dialog wraps within the indented row (and shows whole as its tooltip), so long names and paths stay readable.
+    /// </summary>
+    public string LocationText => InsideText is { } inside ? $"{inside} {FromText}" : FromText;
+
     /// <summary>Nesting level for dependents (0 for a listed root).</summary>
     public int Depth => Entry.Depth;
 }
