@@ -5,7 +5,7 @@ changed, and there was no merge, `main` push, tag or release. Product defects fo
 
 - **Verification SHA:** `5e771575decd71e9e2de5b8ea657033d265b96df` (Phase 14 follow-up, step A §12), in the clean worktree
   `C:\WorkHubTest11\wt-p30-5e77157`. Report branch `codex/phase-30-roadmap` at `d419afa33780b2ac58b1d5a39875c168cd05e63d` before
-  this commit; `origin/main` at `74266fa04d9e647388e7ad9f54d0f50e93c1b646`. The local `Directory.Build.props` diff of the main checkout
+  the first step B commit and at `4fafa8d1d1a36232c723715189195714d3377a58` before the Alt+F4 supplement (§10.1); `origin/main` at `74266fa04d9e647388e7ad9f54d0f50e93c1b646`. The local `Directory.Build.props` diff of the main checkout
   is not in the worktree and not in this commit.
 - **Acceptance criteria:** `docs/phase-30-proposal.md` Revision 2 (§3 table, step B list) and each phase's original acceptance
   document (Phase 16–23 proposals in the local Codex `outputs\` folder; Phase 17–20 kits where they exist).
@@ -28,8 +28,8 @@ changed, and there was no merge, `main` push, tag or release. Product defects fo
 | 19 | G1–G9 (9) | 8 PASS, **G3 FAIL** | **not verified**: G3 |
 | 20 | GU1–GU10 (10) | 9 PASS, **GU3 FAIL** | **not verified**: GU3 |
 | 21 | GT1–GT6 (6) | 6 PASS | **verified at `5e77157`** |
-| 22 | GD1–GD6, GD8 Delete (7) | 7 PASS | **verified at `5e77157`** (GD7 `N/A`; GD8 Rename → GP3-R) |
-| 23 | GP1, GP2, GP3-D, GP3-R (4) | 4 PASS | **verified at `5e77157`** |
+| 22 | GD1–GD6, GD8 Delete (7) | 7 PASS | **verified at `5e77157`** (GD7 `N/A`; GD8 Rename → GP3-R; GD8 Delete Alt+F4 by SendInput in §10.1) |
+| 23 | GP1, GP2, GP3-D, GP3-R (4) | 4 PASS | **verified at `5e77157`** (GP1, GP2, GP3-D Alt+F4 by SendInput in §10.1) |
 
 Totals over the 64 mandatory cases: **60 PASS, 3 FAIL** (Phase 17 G5, Phase 19 G3, Phase 20 GU3), **1 `PENDING (host)`** (Phase 16 W2). Not counted: W11 (optional, not run), Phase 17 G9 and Phase 18 D8 (record-only,
 recorded), GD7 (conditional, `N/A`, §9.1), GD8 Rename control (`SUPERSEDED → GP3-R`, counted in Phase 23).
@@ -215,7 +215,7 @@ clears the tree selection.
 | GD4 | PASS | After window 1's preview, window 2's editor added clientA to P6 and saved. Window 1's Confirm then gave "The tag changed in another window. Review the new preview." with the fresh preview "…from 4 projects…"; the data equalled the state after window 2's save. The new Confirm gave "Deleted “clientA” from 4 projects…", and P6 kept Infra. |
 | GD5 | PASS | Before each case: a fresh preview (3 / 2), real Tab presses until UIA `HasKeyboardFocus` was true on `ManageTagsConfirm` (5 Tabs, focus moving each time = key-delivery control). (a) Real Enter: dialog open, preview still shown, no success text, data identical. (b) Real Esc: dialog closed, data identical. (c) Real Space: "Deleted “clientA” from 3 projects…"; P1–P3 lost it, P4 and P5 kept it, nothing else changed. (d) Infra selected with no preview, so Confirm is disabled: a full Tab cycle from the filter box (Close > P1 > Rename… > Merge into… > Delete everywhere… > Infra > Filter) never focused Confirm; real Space in the filter box left the data identical, with no success text. (a) ran at 15:13 and (b)–(d) on a fresh fixture at 17:58. |
 | GD6 | PASS | Window 2's editor on P1 was opened before window 1's delete. TD-E1: an Owner-only Save gives Owner E1 and P1 {Infra}, so the deletion is kept. TD-E2: adding "Extra" then Save shows "Current tags: Infra" with Save disabled, the editor open and the DB unchanged. TD-E3: Keep my tags + Save writes {clientA, Extra, Infra}. |
-| GD8 Delete | PASS | A second connection held `BEGIN EXCLUSIVE` from 17:59:49.49 to 18:00:01.65 (12 s, under the 30 s busy timeout), and its once-a-second snapshots stayed at the fixture tags throughout. While held, after Confirm: the title-bar X, then Alt+F4 (`WM_SYSKEYDOWN`/`WM_SYSKEYUP` VK_F4 posted to the dialog), then a real Esc. After each, the dialog was present and `ManageTagsClose` disabled. After release: "Deleted “clientA” from 3 projects…", data as TD2, and a real Alt+F4 (SendInput) closed the dialog. P1's Info changed from [clientA, Infra] to [Infra]. |
+| GD8 Delete | PASS | A second connection held `BEGIN EXCLUSIVE` from 17:59:49.49 to 18:00:01.65 (12 s, under the 30 s busy timeout), and its once-a-second snapshots stayed at the fixture tags throughout. While held, after Confirm: the title-bar X, then Alt+F4 (`WM_SYSKEYDOWN`/`WM_SYSKEYUP` VK_F4 posted to the dialog), then a real Esc. The Alt+F4 part is superseded by the SendInput run in §10.1 (both attempts by SendInput). After each, the dialog was present and `ManageTagsClose` disabled. After release: "Deleted “clientA” from 3 projects…", data as TD2, and a real Alt+F4 (SendInput) closed the dialog. P1's Info changed from [clientA, Infra] to [Infra]. |
 | GD7 | **`N/A`** (conditional) | See §9.1. |
 | GD8 Rename control | **`SUPERSEDED → GP3-R`** | Verified under the Phase 23 contract (§10). |
 
@@ -238,6 +238,7 @@ These attempts were void and stopped before any data input unless stated:
 - **Window 2 Info timing:** in window 2, Info opened late. In one attempt a click opened "Move “P1” to…"; it was cancelled and nothing moved.
 - **Foreground lost:** the GD5 continuation stopped while another application held the foreground. The guard sent nothing, and the run waited until the machine had been idle for 90 s.
 - **GT1 supplement run 1:** see §8.
+- **Alt+F4 supplement:** one void attempt, see §10.1.
 
 Only the valid runs above are counted.
 
@@ -265,6 +266,37 @@ opened from P1's context menu. The write was held by a second connection with `B
 The dialog exposes no UIA TitleBar element, so X was clicked at its title-bar position (right − 22, top + 16 px), guarded to the
 WorkHub process. GP3-R confirms that this click closes the dialog when closing is allowed, so a "stays open" result while held is the
 product's refusal, not a missed click.
+
+The posted Alt+F4 in the "while held" column of GP1, GP2 and GP3-D is superseded by the SendInput run in §10.1; the X, Esc and data
+results above stand.
+
+### 10.1 Alt+F4 by SendInput: Delete, Rename, Merge (`<B>\gui\p23-altf4\`, root `p30-b-p23af`)
+
+Run on 2026-12-06 at `5e77157` Release (exe SHA-256 `037EB1DB…EDB47`, dll `4AF69F5F…E8493`, rechecked before the run). Log:
+`<B>\gui\p23-altf4\evidence-altf4.txt`; scripts `altf4lib.ps1`, `run.ps1`, `close.ps1` in the same folder. Each operation started from
+a fresh copy of the Phase 22 fixture, with P1 selected, its Info open ([clientA, Infra]) and Manage tags opened from P1's menu. The same
+holder (`<B>\gui\lib\hold-lock.ps1`) held `BEGIN EXCLUSIVE` for 14 s, under the 30 s busy timeout.
+
+Both Alt+F4 attempts per operation used one helper: a single `SendInput` call with four events (Alt down, F4 down, F4 up, Alt up). It
+sent only after these checks: the exe and exact `--data-root` (Win32_Process); the foreground window being exactly the Manage tags
+dialog's own handle; and no input since the helper's own last injected input (`GetLastInputInfo`), so the user was idle. Before the
+first attempt the script also required, after Confirm, that the lock was still held and `ManageTagsClose` disabled (Apply waiting). No
+`PostMessage` or `WM_SYSKEY*` was used. DB state while held is the holder's own snapshot through the holding connection (an app-side
+read would block on the lock); DB state after release was read directly.
+
+| Operation (cases) | Held → released | Alt+F4 while held (SendInput) | Alt+F4 after release (SendInput) | DB and Info | Status |
+| --- | --- | --- | --- | --- | --- |
+| Delete clientA (GD8 Delete, GP3-D) | 20:56:13.44 → 20:56:27.52 | 20:56:15.34, 4/4 inserted, 12.19 s before release. 1 s later: dialog open, `ManageTagsClose` disabled, lock held. | After "Deleted “clientA” from 3 projects. 2 projects in the Trash keep it.": 20:56:29.17, 4/4 inserted, 1.65 s after release. Dialog closed. | Holder snapshot at 20:56:15.47 is unchanged (P1:clientA+Infra, P2:ClientA, P3:clientA, P4, P5 clientA, P6:Infra). After release: P1:Infra, P2:-, P3:-, P4:clientA, P5:clientA, P6:Infra. P1 Info [Infra]. Main window still open. | PASS |
+| Rename clientA → clientRenamed (GP1) | 20:56:58.35 → 20:57:12.44 | 20:57:00.21, 4/4 inserted, 12.22 s before release. Dialog open, Close disabled, lock held. | After "Renamed “clientA” to “clientRenamed” in 3 projects. 2 projects in the Trash keep “clientA”.": 20:57:14.07, 4/4 inserted, 1.64 s after release. Dialog closed. | Holder snapshot at 20:57:00.39 unchanged. After release: P1:clientRenamed+Infra, P2, P3 clientRenamed, P4, P5 clientA, P6:Infra. P1 Info [clientRenamed, Infra]. Main window still open. | PASS |
+| Merge clientA into Infra, P1 already has Infra (GP2) | 20:57:44.52 → 20:57:58.61 | 20:57:46.38, 4/4 inserted, 12.24 s before release. Dialog open, Close disabled, lock held. | After "Merged “clientA” into “Infra” in 3 projects (1 already had “Infra”). 2 projects in the Trash keep “clientA”.": 20:58:00.22, 4/4 inserted, 1.61 s after release. Dialog closed. | Holder snapshot at 20:57:46.56 unchanged. After release: P1:Infra, P2:Infra, P3:Infra, P4, P5 clientA, P6:Infra. P1's existing Infra row is unchanged (`Infra@2026-12-06T03:03:00.000Z` before and after). P1 Info [Infra]. Main window still open. | PASS |
+
+After the three runs the app closed normally; `PRAGMA integrity_check` returned `ok`.
+
+**Void attempt (not counted):** Delete at 20:53:44. The script's read of the holder's marker file hit a sharing violation while the
+holder was writing it. It stopped after the preview, before Confirm and before any Alt+F4. The leftover dialog was closed with UIA
+`WindowPattern.Close` (no input), and the app closed normally. Marker reads now retry, and the run was repeated on a fresh copy.
+
+GP3-R keeps its approved result (X refused while held, X closes after success; §10).
 
 **Phase 23:** all four GUI cases PASS; the automated list (TP1–TP8, TP-R14, TP-C1–C3) is matched-passed in both TRX (§3). Proposed
 **verified at `5e77157`**.
