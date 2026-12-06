@@ -6,6 +6,9 @@ No product code was changed, and there was no merge, `main` push, tag or release
 **Follow-up at `98ecde6` (§10):** Phase 14 d and f fixed and re-run, Phase 15 G2 and G7 evidence completed. Sections 1–9 below
 stay as written at `6f58807`.
 
+**Verification at `732eb67` (§11):** the d banner fix with a gated regression, then Phase 14 and Phase 15 verified in full on that one
+SHA (full Debug and Release, A1, A2, S10, measurements, GUI a–f and G1–G7). Sections 1–10 stay as written.
+
 - **Verification SHA:** `6f588072c21b7f7fa88c292ef90c99855ee1869d` on `codex/phase-30-roadmap`. It is the test commit: the opt-in P3
   test under P30-Q4 (d).
 - **Baseline:** `61b7d324f2b091e200e55f28156dd3c41c450c67` (proposal Revision 2).
@@ -526,6 +529,187 @@ breadcrumb's list items, and the breadcrumb is an ItemsControl of buttons. Read 
 
 If Codex wants condition 1 tied to one SHA with full suites, the missing piece is a full Debug and full Release run at `98ecde6`.
 That was not run in this follow-up. `docs/phase-30-proposal.md` is not edited here.
+
+## 11. Verification at `732eb67`: the d banner fix, then Phase 14 and Phase 15 on one SHA
+
+Requested after the review of `98ecde6`. Sections 1–10 and their evidence stay as written; every test, measurement and GUI run used
+for acceptance in this section was made from the binaries of `732eb67`. P3 stays **FAIL** on performance with the `(Kind, Id)` and
+`Truncated` comparison recorded at `6f58807` (§7); it was not re-run. D10 stays **verified at `6f58807`** (§6). Step B has not started;
+there was no merge, `main` push, tag or release.
+
+### 11.1 Baseline and identity
+
+- **Baseline checked before the fix:** `codex/phase-30-roadmap` = `origin/codex/phase-30-roadmap` =
+  `96373dec2c344e2f376ec1e2e8d6bc2b90b04fc3` (contains `98ecde6`); `origin/main` = `74266fa04d9e647388e7ad9f54d0f50e93c1b646`. Both
+  as expected. The only local change was the main checkout's `Directory.Build.props` Version diff; it is in neither the commit nor
+  the build.
+- **Fix commit (the verification SHA):** `732eb67dbbc3709679d5f1c85b945d5e5ba04209`, parent `96373de`. Product code and tests only:
+  `WorkspaceAreaViewModel.cs` (+31 / −11) and `ProjectTrashPurgeReconcileTests.cs` (+83 / −2). The commit that carries this section
+  changes only this report.
+- **Build:** clean worktree `C:\WorkHubTest11\wt-p30-732eb67` (detached at `732eb67`, `git status` empty, committed Version 1.1.0).
+  `dotnet build WorkHub.sln` in Debug and Release: 0 warnings, 0 errors. Every test run used `--no-build`. Version
+  `1.1.0+732eb67…`; .NET SDK 10.0.401.
+- **Binaries that ran (SHA-256; full list in `<V>\build\binaries.sha256`):**
+  - Release `WorkHub.exe` `BF4ED3449B7909DBD1AA25554C8F00B35EB1C05F4C6FEF06F43D0DB90064555F` (every GUI launch; the Debug apphost is
+    byte-identical)
+  - Release `WorkHub.dll` `E6AAEA16E39B331417D6F5955626821B079168235161C8C22A4A4D3051880F21`
+  - Release `WorkHub.Presentation.dll` `BD2BEB33F225E37B8BE9565D5F5B7175F662338E02A87C79EEDA1DE3CA7ABE1B` (the Release test output has
+    the same file)
+  - Release `WorkHub.Infrastructure.dll` `D86819C80711B301019A888EEC682335D72E7D66FE9B74A3A4BA97ADF24817E7`
+  - Release `WorkHub.Core.dll` `3200E48D83DBED91B60124D86460BB36F96EDBB15F8FA3C741FD5A88B9EA02A3`
+  - `tests\…\Release\…\WorkHub.Tests.dll` `97779762AA4A8EE988D432BBCA1E7BD866DFEF73DFCDEC510DC9FE6F98C210A3`
+  - `tests\…\Debug\…\WorkHub.Tests.dll` `EE7F6A3F60E4EA5B89CA7DDD2B2D19D28BC2B167F82867CCF4B397E698431924`
+- **Evidence root (outside the repository):** `C:\WorkHubTest11\evidence\p30-verify-732eb67\` (written `<V>` below): `build\`,
+  `tests\` (run script, timeline), `full\`, `a1\`, `a2\` (TRX, logs, exit codes, reconciliations, measurement), `red\` (the old-code
+  run), `gui\p14\` and `gui\p15\` (scripts, `evidence-gui.txt`, images), and `evidence.sha256` (97 files).
+- **Test profiles (synthetic only, created new by the kits):** `C:\WorkHubTest11\roots\p30-v-p14-732eb67` (Phase 14 seed) and
+  `C:\WorkHubTest11\roots\p30-v-p15-732eb67` (Phase 15 seed). Every window was started through the worktree's
+  `tools\dev\Start-WorkHubIsolated.ps1`; before any input, and again at each step, the process's executable path and exact
+  `--data-root` were verified. The two-window cases used one profile per phase. Images are PrintWindow captures of WorkHub windows
+  only. All windows were closed normally; final state of both profiles: integrity `ok`, 0 foreign-key rows, `user_version` 10, no
+  WorkHub process left.
+
+### 11.2 The fix (Phase 14 d)
+
+- **Defect in `98ecde6`:** `ReconcileTrashedProjectCoreAsync` set the handed-over purge result as the Workspace banner whenever the
+  content view was deactivated once the reconcile had finished. While the reconcile read was in flight the user could select another
+  Project and get a newer banner with Undo. The old view was then deactivated by that selection, not by the reconcile. The read
+  still applied its generic banner ("This item's folder is in the Trash.") and then the stale purge result. Either one replaced the
+  newer banner and cleared its Undo.
+- **Fix:** the decision is made when the read returns, in the reconcile's own apply step:
+  - the result becomes the banner only if the view that produced it was still the shown content when the read returned, **and** this
+    read's apply closed it;
+  - a failed read, a read that is not applied (rule L, or held back for a rule C confirmation), and a view closed or replaced while
+    the read was in flight leave the banner alone;
+  - in the last case the read is still applied to the tree (the trashed Project leaves), silently, unless the selection is the
+    reconciled Project or a folder of its chain.
+- **Kept:** reconciles without a handed-over result are unchanged (same path, same banner). When the user is still on the Project,
+  the case d behaviour is unchanged: the view closes and the banner reads "This project is in the Trash. Nothing was deleted.".
+
+### 11.3 Gated regression and the old-code run
+
+- **New test:** `ProjectTrashPurgeReconcileTests.D_TheViewIsReplacedWhileTheReconcileReadIsHeld_TheNewerBannerUndoAndSelectionStay`,
+  two cases: refused at preview, and refused at Confirm while window 2 trashes the ancestor. A `GatedWorkspaceStore` gate holds the
+  reconcile's `nodeState` read; no `Sleep`. While it is held:
+  - the Trash view still shows the refusal;
+  - the user selects Project Q (the old view is deactivated) and archives it, which shows "Archived “Project Q”." with Undo;
+  - the user then selects Project R.
+- **After the gate is released and the reconcile and its confirmation have settled:**
+  - Project R is still selected, and its view is still open;
+  - the banner is still "Archived “Project Q”.", with Undo available;
+  - WF has left the tree;
+  - there is no PreDelete file, and the content tables are unchanged since window 2's change.
+- **Old code:** worktree `732eb67` with `WorkspaceAreaViewModel.cs` replaced by the `96373de` blob `ec62043` (identical; tests
+  unchanged). The 2 new cases **fail**: the banner read "This project is in the Trash. Nothing was deleted." instead of the Archived
+  banner. The 4 existing cases pass (`<V>\red\d-regression-old-code-Debug.trx`, `.log`, `red-setup.txt`). At `732eb67` all 6 pass.
+- **Existing d regression, re-run:** refusal during the open confirmation (ancestor and Project), refusal at preview, and the control
+  reconcile without a result. All pass in Debug and Release, still with the checks that nothing is deleted and no PreDelete file is
+  made.
+
+### 11.4 Automated runs at `732eb67` (opt-in off unless stated)
+
+`WORKHUB_FEASIBILITY`, `WORKHUB_P3_OUT` and `WORKHUB_MEASURE_OUT` were unset for every run except the measurement. Runs were
+sequential, from 12:12:08 to 12:21:16 (+09:00), with no GUI or other build at the same time.
+
+| Run | Debug | Release | TRX |
+| --- | --- | --- | --- |
+| Full suite | 3,013 total / 3,006 passed / 0 failed / 7 skipped; exit 0 | 3,013 / 3,006 / 0 / 7; exit 0 | `<V>\full\full-<cfg>.trx` |
+| A1 Phase 14 classes (§4.1 filter) | 103 / 103 passed | 103 / 103 passed | `<V>\a1\a1-<cfg>.trx` |
+| d regression `ProjectTrashPurgeReconcileTests` | 6 / 6 | 6 / 6 | `<V>\a1\d-regression-<cfg>.trx` |
+| Reconcile callers (§10.3 classes) | 156 / 156 | 156 / 156 | `<V>\a1\reconcile-callers-<cfg>.trx` |
+| A2 Phase 15 classes (§5.1 filter) | 144 / 144 | 144 / 144 | `<V>\a2\a2-<cfg>.trx` |
+| Measurement (Release, `WORKHUB_FEASIBILITY=1`) | — | 2 / 2 | `<V>\a2\measure-Release.trx` |
+
+- **Skipped names:** identical in both configurations (`<V>\full\skipped-<cfg>.txt`), and exactly the approved list. That is the six
+  baseline names of §3 plus the pre-approved `WorkspaceSearchFeasibilityTests.Performance_P3_JapaneseFullWidth_20TagsPerProject`. No
+  other name was skipped and none is missing. The 7 extra results compared with A0 (3,013 against 3,006) are the regressions added by
+  `98ecde6` (4 d cases and 1 f contract test) and by `732eb67` (2 gated cases).
+- **B16:** no timeout. The longest result was `BulkArchiveViewModelTests.B16_501Projects…`: 18.4 s in Debug and 12.8 s in Release,
+  under the 60 s bound. No Q6 re-run was needed.
+- **A1 reconciliation (§5.3 script, list `expected-A1.tsv`):** 102 / 102 matched-passed in each of the targeted Debug, targeted
+  Release, full Debug and full Release runs. Nothing failed, was skipped, was missing or was renamed. There is 1 extra, recorded
+  separately: `Phase14UiContractTests.PurgeConfirmation_RowLines_StayInsideTheIndentedRow_TheLocationWraps_WithTheWholeTextAsTooltip`
+  (`98ecde6`), which passed. The other additional regressions are in the d-regression run above (`<V>\a1\recon-A1-*.tsv`).
+- **A2 reconciliation (list `expected-A2.tsv`, approved S10/S11 mapping):** 101 entries matched-passed, plus the 3 mapped entries →
+  6 results (`(mode: Copy)` and `(mode: Move)`), all passed. That is 104 / 104 entries. There are 37 extras, the same set as §5.2, all
+  passed. This holds in all four runs (`<V>\a2\recon-A2-*.tsv`).
+- **S10 at the committed bound:** `PayloadBound = 33_554_432` equals `CrossProjectLimits.MaxPayloadBytes = 32L * 1024 * 1024`.
+  `S10_ExactlyAtThePayloadBound_IsReady_AndCommits` and `S10_OneByteOverThePayloadBound_IsTooLarge_InThePreviewAndUnderTheLock_AndWritesNothing`
+  passed for Copy and Move, as did `S10_ThePayloadBound_Is32MiB_And10000Rows` and
+  `S10_OneByteAddedAfterAReadyPreview_TheCommitIsTooLarge_NotStale`, in Debug and Release.
+- **Timeline note:** a `tail -f` watcher held `<V>\tests\timeline.txt` open, so the run script's later `Add-Content` lines failed
+  (IOException; the runs themselves were not affected). The timeline was rebuilt from each TRX's `Times` element
+  (`<V>\tests\timeline-from-trx.txt`), and every run's `.exit` file reads 0.
+
+### 11.5 Measurements (Release, `WORKHUB_MEASURE_OUT` = `<V>\a2\measure-Release.txt`)
+
+| Case | Rows | Payload | Preview | Commit | **Write lock held** | Alloc. preview / total | Peak WS |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 32 MiB Copy (criterion) | 113 | 32.00 MiB | 120 ms | 283 ms | **283 ms** | 53.5 / 107.1 MiB | 137 MiB |
+| 32 MiB Move (criterion) | 113 | 32.00 MiB | 88 ms | 475 ms | **475 ms** | 53.5 / 107.1 MiB | 140 MiB |
+| 10,000 rows Copy (record, step A) | 10,000 | 1.17 MiB | 44 ms | 132 ms | 130 ms | 13.0 / 34.6 MiB | 121 MiB |
+| 10,000 rows Move (record, step A) | 10,000 | 1.17 MiB | 39 ms | 170 ms | 169 ms | 13.0 / 34.6 MiB | 121 MiB |
+
+Both 32 MiB cases are well within the "about 2 s" lock-hold threshold. **PASS**. The 10,000-row case is **RECORDED** (record-only).
+
+### 11.6 Phase 14 GUI a–f at `732eb67` (Release; `<V>\gui\p14\`)
+
+Order: setup → f → a → b → window 2 → e → d → restore and relaunch of window 1 → c1 → c2 → close. Window 1 ran as pid 15836, then
+23952 after the relaunch; window 2 as pid 4564. Real mouse and keyboard input (SendInput) went to window 1's case actions, after a
+foreground and hit-test check; window 2 used UIA Invoke. Each case's log lines are in `evidence-gui.txt`.
+
+| Case | Observed at `732eb67` | Result |
+| --- | --- | --- |
+| **a** (`02-case-a.ps1`) | Real click on "Old link" + real Shift+Del → "Delete permanently?" with "1 entry: 0 folders, 1 link, 0 notes."; Cancel → database identical, 0 PreDelete files; Shift+Del in the content list → no dialog, database identical, NK still listed (`a-shiftdel-confirmation.png`) | **PASS** |
+| **b** (`03-case-b.ps1`) | Click + Ctrl+click selected Drafts and Old note; Restore disabled with 2 selected; "5 entries: 2 folders, 0 links, 3 notes." with "inside …" rows and the dependents hint; Cancel → identical; single selection enables Restore; Confirm → "Removed from the database: 5 entries (2 folders, 0 links, 3 notes). Backup made first: workhub_predelete_v10_20261206-032416622.db."; exactly 10 rows removed, 0 added; Trash 7 → 2; the PreDelete copy (sha256 `A30B08EE…36CF630`, integrity `ok`) equals the database before the purge (`f-trash-multiselect.png`, `f-confirmation-closure.png`) | **PASS** |
+| **c** (`08-case-c.ps1`, accepted two-window route) | c1: window 2 archives Beta Tools while window 1's Trash is open → "Project: Beta Tools (archived)"; Confirm removes exactly the note and its entry (2 rows); PreDelete copy equals the database before the purge; ArchiveSerial 1 → 1. c2: window 2 archives the Workspace folder above Alpha → "Project: Alpha Portal – … (archived)"; 2 rows removed; PreDelete equal; FolderArchivedAt stays set, LifecycleSerial 2, Alpha Active / ArchiveSerial 0 (`c1-…`, `c2-archived-confirmation.png`) | **PASS** |
+| **d** (`06-case-d.ps1`) | Window 1 has "Delete permanently?" open for "Another old note"; window 2 moves the folder above Alpha to the Workspace Trash (1 row changed); real click on Confirm in window 1. **+2.5 s:** content area closed; Workspace banner **"This project is in the Trash. Nothing was deleted."**; content banner and Trash notice not shown; no dialog. **+10.9 s, no input:** the same banner. Database equal to the state right after window 2's commit (0 removed, 0 added); the note still present. **PreDelete files 2 → 2** (no new copy). App log: exactly one new line, `Project Trash purge (SelectedEntries): Refused (ProjectTrashed), nothing deleted.`; integrity `ok` (`d-window1-after-refusal.png`: banner, test data root, tree without the folder) | **PASS** |
+| **e** (`05-case-e.ps1`) | Real-typed draft in window 1's NK editor; window 2 trashes NK and deletes it permanently ("… Backup made first: workhub_predelete_v10_20261206-032438631.db."); Save in window 1 → "This note no longer exists. Your text is unchanged here."; draft kept; Copy draft, Save as new note, Close and Save offered; Save as new note → "Saved as a new note in …"; 1 note with the draft (`e-editor-recovery.png`). The editor, already saved, was then closed with its Close button before d | **PASS** |
+| **f** (`01-case-f.ps1`) | The deep closure (Drafts › Specifications › Deep note at depth 2, Inner note, Old note) opened with a real click + Ctrl+click; 5 location lines, all inside the rows area (right edge 3896 = rows-area right edge; dialog right edge 3951). The depth-2 line wraps to about 6 lines, and UIA text and tooltip carry the whole text. Cancel and Delete permanently are enabled, on screen and inside the dialog. The window-only image `f-confirmation-deep-closure.png` shows the depth-2 row "Deep note inside Specifications" readable inside the scrolling rows area, with both buttons. Cancel → database unchanged, 0 PreDelete files | **PASS** |
+
+- **Between d and c (`07-restore-relaunch.ps1`):** window 2 restored the folder from the Workspace Trash (FolderTrashedAt NULL). Window
+  1, whose tree was stale after that restore, was closed normally and relaunched on the same root. The first attempt of this script
+  timed out looking up the Trash panel container by name; it had no UIA peer. That attempt only opened the Workspace Trash in window
+  2 and wrote nothing. The script now looks up the list and the Restore button in the window.
+- **Purge lines in the app log (whole run):** 4 Purged (b, e, c1, c2) and 1 Refused (ProjectTrashed) (d).
+
+### 11.7 Phase 15 GUI G1–G7 at `732eb67` (Release, 32 MiB limit; `<V>\gui\p15\`)
+
+Window 1 ran as pid 7764 and window 2 (same profile, for G3 and G5) as pid 11588. Dialog choices used UIA, as in step A; the G4 name
+edit and the G5 draft used real keystrokes. The build's limit is `CrossProjectLimits.MaxPayloadBytes` = 32 MiB.
+
+| Case | Observed at `732eb67` | Result |
+| --- | --- | --- |
+| **G1** (`01-g1-g2-g6-g7.ps1`) | "3 folders, 2 links, 2 notes will be copied."; "4 items in the Trash inside it are not included (3 Trash entries)."; notice "Copied “Specs – …” (7 items) to Shelf › Gamma › Incoming."; database 0 removed, 7 added (3 folders, 2 links, 2 notes); 0 Trash rows copied; integrity `ok` | **PASS** |
+| **G2** (same script) | Move "Build server" to Beta Tools › Inbox: notice "Moved “Build server” to Beta Tools › Inbox. The original is in the Trash of Alpha Portal …"; Alpha "Trash (3)" → "Trash (4)"; row left the listing; copy 7 active in Beta › Inbox; original in Trash entry 4 (ItemCount 1). **After Open destination:** breadcrumb (UIA elements in order) **`Beta Tools › Inbox`**; selected row **`Build server`** (`g2-open-destination.png`). **Restore:** "Restored “Build server” to Alpha Portal …"; original active in Alpha; the copy row is byte-for-byte the same before and after (`7|3|7|Build server|`); integrity `ok` | **PASS** |
+| **G3** (`04-g3-g5-g6.ps1 -Part G3`) | Window 1's dialog Ready; window 2 trashes "Shelf"; Confirm → banner "The destination project is in the Trash. Nothing was copied."; database unchanged (0 / 0); Incoming holds only G1's copy; a new dialog no longer offers Gamma; Cancel writes nothing | **PASS** |
+| **G4** (`02-g4.ps1`) | "A folder named “Specs” already exists there. … nothing is renamed or merged automatically."; "Suggested name: “Specs (2)”"; Confirm disabled; Use suggested name → "Specs (2)", Confirm enabled; real-typed " reviewed" → notice "Copied “Specs (2) reviewed” to Beta Tools."; Beta root folders Inbox, ＳＰＥＣＳ, Specs (2) reviewed (`g4-name-conflict.png`). Note: right after the typed edit Confirm already read as enabled (step A read it disabled for ~149 ms); a timing difference in the read, and the end state is the same | **PASS** |
+| **G5** (`-Part G5`) | Real-typed draft kept; Save → "This note is in the Trash. Your text is unchanged here."; Copy draft, Save as new note, Close and Save offered; original and copy unchanged; Save as new note creates note 10 at Alpha's root (`g5-editor-recovery.png`) | **PASS** |
+| **G6** (images) | `g6-copy-dialog-long-names.png` (archived labels "Archived shelf › Epsilon (archived)", "Delta Archived Project (archived)"; the long path wraps), `g6-move-dialog.png`, `g4-name-conflict.png`, `g5-editor-recovery.png`, `g6-main-window-toolbar.png`; no clipping seen | **PASS** |
+| **G7** (`01-g1-g2-g6-g7.ps1`) | Read right after each dialog closed and its notice appeared, before any navigation or Dismiss. **After Copy:** Open destination visible **True**, Dismiss visible **True**, Undo visible **False**. **After Move:** Open destination **True**, Dismiss **True**, Undo **False** | **PASS** |
+
+### 11.8 Summary and proposed status (for Codex to decide)
+
+| Item | Result at `732eb67` |
+| --- | --- |
+| Full Debug / full Release | 3,013 / 3,006 / 0 / 7 each; skipped = the approved 7 names; B16 under 60 s |
+| Phase 14 automated (A1) | 102 / 102 matched-passed in Debug and Release (targeted and full); +1 extra f contract test; d regression 6 / 6 (2 gated cases fail on the old code) |
+| Phase 14 GUI a–f | a, b, c, d, e, f **PASS** |
+| Phase 15 automated (A2) | 104 / 104 entries (101 + the approved mapping 3 → 6) in Debug and Release; 37 extras passed; S10 at 33,554,432 and +1, Copy and Move |
+| 32 MiB lock hold | 283 ms (Copy) / 475 ms (Move): **PASS** |
+| 10,000 rows | 130 ms / 169 ms: **RECORDED** |
+| Phase 15 GUI G1–G7 | 7 / 7 **PASS** |
+| P3 | **FAIL** on performance (unchanged; §7, not re-run) |
+| D10 | **verified at `6f58807`** (unchanged; §6) |
+
+| # | Proposed status | Basis |
+| --- | --- | --- |
+| 1 (Phase 14) | **verified at `732eb67`** | Every mandatory criterion holds on this one SHA: full Debug and Release, expected list 102 / 102 in both, GUI a–f PASS (c by the accepted two-window route, d with the purge message after the reconcile, the database unchanged since window 2's change and no new PreDelete copy, f with the deep row readable and both buttons) |
+| 2 (Phase 15) | **verified at `732eb67`** | full Release (and Debug), A2 104 / 104 with the approved mapping, S10 at the bound and +1 in both modes, 32 MiB lock hold 283 / 475 ms, GUI G1–G7 PASS with the G2 location and Restore and the G7 reads recorded |
+| 3, 4 | unchanged (**Open**) | not in this verification |
+
+No case is FAIL or PENDING at `732eb67`. Open items outside conditions 1–2: P3 (FAIL) and step B. `docs/phase-30-proposal.md` is not
+edited here.
 
 ## Appendix A. Expected lists (written before A0)
 
