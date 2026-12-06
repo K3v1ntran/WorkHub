@@ -2996,21 +2996,25 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     /// <summary>
     /// Phase 30 (Phase 14 GUI d): a content view learned that its Project is in the Trash. The reconcile runs as before (it removes
     /// the Project and closes the view, with its own banner). If the view handed over an operation result (a refused permanent
-    /// deletion: "… Nothing was deleted.") and the reconcile closed the view, that result becomes the Workspace banner, so it stays
-    /// visible after the view is gone. A view that stays open keeps showing the result itself.
+    /// deletion: "… Nothing was deleted.") and THIS reconcile's own read closed that same view, the result becomes the Workspace
+    /// banner, so it stays visible after the view is gone. A view that stays open keeps showing the result itself.
+    /// The hand-over never replaces a newer banner: a read that fails, a read that is not applied (rule L, or held back for a rule C
+    /// confirmation), and a view that was closed or replaced while the read was in flight (another selection, another operation)
+    /// leave the banner alone. In the last case the read is applied silently unless the selection is on the reconciled chain, so
+    /// the newer banner — and the Undo it carries — stays.
     /// </summary>
     private Task ReconcileTrashedProjectAsync(ProjectContentViewModel content, long projectId) =>
         CurrentReconciliation = ReconcileTrashedProjectCoreAsync(content, projectId);
 
-    private async Task ReconcileTrashedProjectCoreAsync(ProjectContentViewModel content, long projectId)
-    {
-        var outcome = content.TakeOutcomeNotice();
-        await ReconcileNodeCoreAsync(projectId, null); // CurrentReconciliation stays this whole task, banner included
-        if (outcome is not null && content.IsDeactivated)
-            BannerMessage = outcome;
-    }
+    private Task ReconcileTrashedProjectCoreAsync(ProjectContentViewModel content, long projectId) =>
+        content.TakeOutcomeNotice() is { } outcome
+            ? ReconcileNodeCoreAsync(projectId, null, new OutcomeHandOff(content, outcome))
+            : ReconcileNodeCoreAsync(projectId, null); // no hand-over: unchanged behaviour
 
-    private async Task ReconcileNodeCoreAsync(long nodeId, string? missingMessage)
+    /// <summary>Phase 30: an operation result handed over by <paramref name="View"/> for the reconcile that may close it.</summary>
+    private sealed record OutcomeHandOff(ProjectContentViewModel View, string Notice);
+
+    private async Task ReconcileNodeCoreAsync(long nodeId, string? missingMessage, OutcomeHandOff? handOff = null)
     {
         var sequence = _revealSequence;
         var mark = BeginTrackedRead();
@@ -3028,7 +3032,19 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
                 return;
             }
 
-            confirmation = ApplyReconciled(nodeId, state, sequence, mark, missingMessage);
+            if (handOff is null)
+            {
+                confirmation = ApplyReconciled(nodeId, state, sequence, mark, missingMessage);
+            }
+            else
+            {
+                // Phase 30: decided now, after the read — the view may have been closed or replaced while it was in flight.
+                var viewShown = ReferenceEquals(SelectedContent, handOff.View) && !handOff.View.IsDeactivated;
+                var notice = viewShown || SelectionOnChain(nodeId, state) ? ReadNotice.Show : ReadNotice.Silent;
+                confirmation = ApplyReconciled(nodeId, state, sequence, mark, missingMessage, notice);
+                if (viewShown && handOff.View.IsDeactivated)
+                    BannerMessage = handOff.Notice; // this read closed the view that produced the result
+            }
         }
         finally
         {
@@ -3039,6 +3055,10 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
         if (confirmation is not null)
             await confirmation;
     }
+
+    /// <summary>Phase 30: the selection is the reconciled node or a node of the chain the read returned (its removal may close it).</summary>
+    private bool SelectionOnChain(long nodeId, WorkspaceNodeState? state) =>
+        SelectedNode is { } selected && (selected.Id == nodeId || (state?.ChainFromRoot.Contains(selected.Id) ?? false));
 
     /// <param name="notice">Phase 20 (R2a-2): <see cref="ReadNotice.Silent"/> for the Bulk Unarchive re-placement (no banner).</param>
     /// <param name="replace">Phase 20 (§4.5.2): the re-placement mode. An uncached live node is placed (re-created only from this

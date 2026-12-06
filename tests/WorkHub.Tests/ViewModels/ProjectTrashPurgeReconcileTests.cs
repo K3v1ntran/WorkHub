@@ -50,10 +50,10 @@ public sealed class ProjectTrashPurgeReconcileTests : IDisposable
     ];
 
     /// <summary>The Workspace area with Project P (inside Workspace Folder WF) selected and its Trash open, root link L1 selected.</summary>
-    private async Task<(WorkspaceAreaViewModel Area, ProjectContentViewModel View, ProjectTrashViewModel Trash)> TrashOfP()
+    private async Task<(WorkspaceAreaViewModel Area, ProjectContentViewModel View, ProjectTrashViewModel Trash)> TrashOfP(WorkspaceService? workspace = null)
     {
         await _w.BuildAsync();
-        var area = new WorkspaceAreaViewModel(_w.Workspace, _dialogs, NullAppLog.Instance, _w.Content, new ScriptedLinkChecker());
+        var area = new WorkspaceAreaViewModel(workspace ?? _w.Workspace, _dialogs, NullAppLog.Instance, _w.Content, new ScriptedLinkChecker());
         _areas.Add(area);
         area.IsTabSelected = true;
         await area.RootLoad;
@@ -132,6 +132,87 @@ public sealed class ProjectTrashPurgeReconcileTests : IDisposable
         var after = _w.Dump();
         Assert.All(before.Keys, table => Assert.Equal(before[table], after[table]));
     });
+
+    /// <summary>
+    /// Phase 30 (Codex review of 98ecde6): the reconcile read after the refusal is held by a gate. Meanwhile the user selects another
+    /// Project, archives it (a banner with Undo) and selects a third Project. When the read is released the trashed Project still
+    /// leaves the tree, but neither the old purge result nor the generic Trash banner replaces the newer banner, its Undo or the
+    /// selection.
+    /// </summary>
+    [Theory]
+    [InlineData("preview")]
+    [InlineData("confirm")]
+    public Task D_TheViewIsReplacedWhileTheReconcileReadIsHeld_TheNewerBannerUndoAndSelectionStay(string when)
+    {
+        var store = new GatedWorkspaceStore(new SqliteWorkspaceStore(_w.Connections));
+        return InContext(async () =>
+        {
+            try
+            {
+                var (area, view, trash) = await TrashOfP(new WorkspaceService(store));
+                Dictionary<string, List<string>>? afterB = null;
+                if (when == "preview")
+                {
+                    await OtherWindowTrashes("ancestor");
+                    afterB = _w.Dump();
+                }
+                else
+                {
+                    _dialogs.OnPurgeConfirmation = _ =>
+                    {
+                        _dialogs.WaitModal(OtherWindowTrashes("ancestor"), TimeSpan.FromSeconds(10)); // window B, while A's confirmation is open
+                        afterB = _w.Dump();
+                        return true;
+                    };
+                }
+
+                var read = store.Hold("nodeState"); // the reconcile's read of Project P
+                await trash.DeletePermanentlyCommand.ExecuteAsync();
+                await trash.CurrentPurge;
+                read.WaitEntered();
+                var reconcile = area.CurrentReconciliation;
+                Assert.False(reconcile.IsCompleted);
+                Assert.Equal(Refused, trash.Notice); // the view still shows the refusal while the read is held
+
+                // The user moves on while the read is in flight: Project Q is archived (a banner with Undo), then Project R is selected.
+                area.SelectedNode = area.Roots.Single(n => !n.IsPlaceholder && n.Name == "Project Q");
+                await area.CurrentDetailsLoad;
+                Assert.True(view.IsDeactivated); // the view that produced the result is gone before the read returns
+                await area.ArchiveProjectCommand.ExecuteAsync();
+                Assert.True(area.IsUndoAvailable);
+                var newer = area.BannerMessage;
+                Assert.Equal("Archived “Project Q”.", newer);
+                var wg = area.Roots.Single(n => !n.IsPlaceholder && n.Name == "WG");
+                wg.IsExpanded = true;
+                Assert.True(await area.EnsureChildrenLoadedAsync(wg));
+                var r = wg.Children.Single(n => !n.IsPlaceholder && n.Name == "Project R");
+                area.SelectedNode = r;
+                await area.CurrentDetailsLoad;
+                var rView = area.SelectedContent!;
+                _views.Add(rView);
+
+                read.Release();
+                await reconcile;
+                await area.CurrentReconciliation;
+                await area.CurrentConfirmation;
+
+                Assert.Same(r, area.SelectedNode); // the selection stays
+                Assert.Same(rView, area.SelectedContent);
+                Assert.False(rView.IsDeactivated);
+                Assert.Equal(newer, area.BannerMessage); // neither the purge result nor "This item's folder is in the Trash."
+                Assert.True(area.IsUndoAvailable); // the Undo of the newer banner stays
+                Assert.DoesNotContain(area.Roots, n => !n.IsPlaceholder && n.Name == "WF"); // the read is still applied to the tree
+                Assert.Empty(_w.PreDeleteFiles()); // refused before any backup
+                var after = _w.Dump();
+                foreach (var table in new[] { "ProjectFolders", "ProjectLinks", "ProjectNotes", "ProjectTrashEntries" })
+                    Assert.Equal(afterB![table], after[table]); // no content deleted since window B's change (only Q's archive was written)
+            }
+            finally
+            {
+                store.ReleaseAll();
+            }
+        });
+    }
 
     [Fact]
     public Task D_AReconcileOfAnotherCause_KeepsItsOwnBanner() => InContext(async () =>
