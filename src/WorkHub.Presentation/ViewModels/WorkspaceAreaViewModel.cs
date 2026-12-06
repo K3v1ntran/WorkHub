@@ -83,6 +83,13 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
         /// a <see cref="ReadNotice.Show"/> request that joins sets it to false for good, so a single flow keeps its banner.
         /// </summary>
         public bool Silent { get; set; }
+
+        /// <summary>
+        /// Phase 30 (Phase 14 d): the purge result and the view that produced it, handed over by a trashed-Project reconcile whose
+        /// own read was held back for this confirmation (rule C). Joining requests never make it showing: while <see cref="Silent"/>
+        /// is true the banner mode is decided when a read is applied, from the view shown then. Consumed by the read that applies.
+        /// </summary>
+        public OutcomeHandOff? HandOff { get; set; }
     }
 
     /// <summary>
@@ -2807,15 +2814,19 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     /// showing run silent.</param>
     private Task RequestConfirmation(long nodeId, ReadNotice notice = ReadNotice.Show)
     {
+        // Phase 30: a request made by a trashed-Project reconcile with a hand-over carries it instead of a banner mode.
+        var handOff = _confirmationHandOff is { } pending && pending.NodeId == nodeId ? pending.HandOff : null;
         if (_confirmations.TryGetValue(nodeId, out var running))
         {
             running.Queued = true;
-            if (notice == ReadNotice.Show)
+            if (handOff is not null)
+                running.HandOff = handOff;
+            else if (notice == ReadNotice.Show)
                 running.Silent = false;
             return running.Task;
         }
 
-        var slot = new ConfirmationSlot { Silent = notice == ReadNotice.Silent };
+        var slot = new ConfirmationSlot { Silent = handOff is not null || notice == ReadNotice.Silent, HandOff = handOff };
         _confirmations[nodeId] = slot;
         slot.Task = RunConfirmationsAsync(nodeId, slot);
         return CurrentConfirmation = slot.Task;
@@ -2877,7 +2888,15 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
                 return ConfirmationOutcome.Again; // another read-derived update landed after this read started
             // The mode is read when the result is applied, so a Show request that joined while this read ran still gets its banner.
             var notice = slot.Silent ? ReadNotice.Silent : ReadNotice.Show;
-            return ApplyConfirmed(nodeId, state, mark, notice) ? ConfirmationOutcome.Done : ConfirmationOutcome.Failed;
+            var handOff = slot.HandOff;
+            slot.HandOff = null; // this read applies: the hand-over is used once
+            var viewShown = handOff is not null && IsShownContent(handOff.View);
+            if (handOff is not null && slot.Silent && (viewShown || SelectionOnChain(nodeId, state)))
+                notice = ReadNotice.Show; // Phase 30: decided from the view shown now, as in the reconcile's own apply
+            var applied = ApplyConfirmed(nodeId, state, mark, notice);
+            if (viewShown && handOff!.View.IsDeactivated)
+                BannerMessage = handOff.Notice; // this confirmation closed the view that produced the result
+            return applied ? ConfirmationOutcome.Done : ConfirmationOutcome.Failed;
         }
         finally
         {
@@ -2998,10 +3017,11 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
     /// the Project and closes the view, with its own banner). If the view handed over an operation result (a refused permanent
     /// deletion: "… Nothing was deleted.") and THIS reconcile's own read closed that same view, the result becomes the Workspace
     /// banner, so it stays visible after the view is gone. A view that stays open keeps showing the result itself.
-    /// The hand-over never replaces a newer banner: a read that fails, a read that is not applied (rule L, or held back for a rule C
-    /// confirmation), and a view that was closed or replaced while the read was in flight (another selection, another operation)
-    /// leave the banner alone. In the last case the read is applied silently unless the selection is on the reconciled chain, so
-    /// the newer banner — and the Undo it carries — stays.
+    /// The hand-over never replaces a newer banner: a read that fails, a read discarded by rule L, and a view that was closed or
+    /// replaced while the read was in flight (another selection, another operation) leave the banner alone. In the last case the
+    /// read is applied silently unless the selection is on the reconciled chain, so the newer banner — and the Undo it carries —
+    /// stays. A read held back for a rule C confirmation hands the result and the view to that confirmation, which decides the
+    /// same way when its read is applied.
     /// </summary>
     private Task ReconcileTrashedProjectAsync(ProjectContentViewModel content, long projectId) =>
         CurrentReconciliation = ReconcileTrashedProjectCoreAsync(content, projectId);
@@ -3013,6 +3033,12 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
 
     /// <summary>Phase 30: an operation result handed over by <paramref name="View"/> for the reconcile that may close it.</summary>
     private sealed record OutcomeHandOff(ProjectContentViewModel View, string Notice);
+
+    /// <summary>Phase 30: set only while a hand-over reconcile applies its read, so a confirmation it requests carries the hand-over.</summary>
+    private (long NodeId, OutcomeHandOff HandOff)? _confirmationHandOff;
+
+    /// <summary>Phase 30: the view is the shown content and still active.</summary>
+    private bool IsShownContent(ProjectContentViewModel view) => ReferenceEquals(SelectedContent, view) && !view.IsDeactivated;
 
     private async Task ReconcileNodeCoreAsync(long nodeId, string? missingMessage, OutcomeHandOff? handOff = null)
     {
@@ -3039,9 +3065,17 @@ public sealed partial class WorkspaceAreaViewModel : ObservableObject
             else
             {
                 // Phase 30: decided now, after the read — the view may have been closed or replaced while it was in flight.
-                var viewShown = ReferenceEquals(SelectedContent, handOff.View) && !handOff.View.IsDeactivated;
+                var viewShown = IsShownContent(handOff.View);
                 var notice = viewShown || SelectionOnChain(nodeId, state) ? ReadNotice.Show : ReadNotice.Silent;
-                confirmation = ApplyReconciled(nodeId, state, sequence, mark, missingMessage, notice);
+                _confirmationHandOff = (nodeId, handOff); // a rule C confirmation requested here carries the hand-over
+                try
+                {
+                    confirmation = ApplyReconciled(nodeId, state, sequence, mark, missingMessage, notice);
+                }
+                finally
+                {
+                    _confirmationHandOff = null;
+                }
                 if (viewShown && handOff.View.IsDeactivated)
                     BannerMessage = handOff.Notice; // this read closed the view that produced the result
             }

@@ -50,9 +50,11 @@ public sealed class ProjectTrashPurgeReconcileTests : IDisposable
     ];
 
     /// <summary>The Workspace area with Project P (inside Workspace Folder WF) selected and its Trash open, root link L1 selected.</summary>
-    private async Task<(WorkspaceAreaViewModel Area, ProjectContentViewModel View, ProjectTrashViewModel Trash)> TrashOfP(WorkspaceService? workspace = null)
+    private async Task<(WorkspaceAreaViewModel Area, ProjectContentViewModel View, ProjectTrashViewModel Trash)> TrashOfP(WorkspaceService? workspace = null, Func<Task>? beforeArea = null)
     {
         await _w.BuildAsync();
+        if (beforeArea is not null)
+            await beforeArea();
         var area = new WorkspaceAreaViewModel(workspace ?? _w.Workspace, _dialogs, NullAppLog.Instance, _w.Content, new ScriptedLinkChecker());
         _areas.Add(area);
         area.IsTabSelected = true;
@@ -206,6 +208,127 @@ public sealed class ProjectTrashPurgeReconcileTests : IDisposable
                 var after = _w.Dump();
                 foreach (var table in new[] { "ProjectFolders", "ProjectLinks", "ProjectNotes", "ProjectTrashEntries" })
                     Assert.Equal(afterB![table], after[table]); // no content deleted since window B's change (only Q's archive was written)
+            }
+            finally
+            {
+                store.ReleaseAll();
+            }
+        });
+    }
+
+    /// <summary>
+    /// Phase 30 (review of 732eb67): the reconcile's own read is held back for a rule C confirmation, and the confirmation read is
+    /// held by a gate. Window 2 moved Project P into the top-level folder WH and moved WH to the Trash; the purge is refused at
+    /// preview. While the reconcile read (snapshot: P not live under WH) is held, expanding WH in this window removes WH by a
+    /// read-derived update. That stamps a node of P's chain, so the reconcile's result is not applied and exactly one confirmation
+    /// read is requested.
+    /// </summary>
+    private async Task<(WorkspaceAreaViewModel Area, ProjectContentViewModel View, ProjectTrashViewModel Trash, StoreGate Confirm, Dictionary<string, List<string>> AfterB)>
+        RefusedPurgeWaitingForConfirmation(GatedWorkspaceStore store)
+    {
+        long wh = 0;
+        var (area, view, trash) = await TrashOfP(new WorkspaceService(store), async () => wh = (await _w.Workspace.CreateFolderAsync(null, "WH")).Value!.Id);
+        Assert.True((await _otherWindow.MoveAsync(_w.P, wh)).Value); // window 2
+        var preview = await _otherWindow.PrepareFolderLifecycleAsync(wh, FolderLifecycleKind.Trash);
+        Assert.Equal(FolderLifecycleOutcome.Committed, (await _otherWindow.MarkFolderAsync(wh, FolderLifecycleKind.Trash, preview.Confirmation!.Token)).Outcome);
+        var afterB = _w.Dump();
+
+        var first = store.Hold("nodeState"); // the reconcile's own read of P
+        await trash.DeletePermanentlyCommand.ExecuteAsync();
+        await trash.CurrentPurge;
+        first.WaitEntered();
+        Assert.Equal(Refused, trash.Notice); // refused at preview, shown in the view while the read is held
+        var whNode = area.Roots.Single(n => !n.IsPlaceholder && n.Id == wh);
+        await area.EnsureChildrenLoadedAsync(whNode); // a read-derived update of P's chain after the reconcile read started
+        Assert.DoesNotContain(area.Roots, n => !n.IsPlaceholder && n.Id == wh);
+
+        var confirm = store.Hold("nodeState"); // the confirmation read
+        first.Release();
+        confirm.WaitEntered();
+        Assert.Equal(1, area.ConfirmationsStarted); // the first read was held back (rule C) ...
+        Assert.False(view.IsDeactivated); // ... and applied nothing: the view and P's row are still shown
+        Assert.Same(view, area.SelectedContent);
+        Assert.Contains(area.Roots.Single(n => !n.IsPlaceholder && n.Name == "WF").Children, n => !n.IsPlaceholder && n.Id == _w.P);
+        return (area, view, trash, confirm, afterB);
+    }
+
+    private void AssertNothingDeletedSince(Dictionary<string, List<string>> afterB)
+    {
+        Assert.Empty(_w.PreDeleteFiles()); // refused before any backup
+        var after = _w.Dump();
+        foreach (var table in new[] { "ProjectFolders", "ProjectLinks", "ProjectNotes", "ProjectTrashEntries" })
+            Assert.Equal(afterB[table], after[table]); // content unchanged since window 2's change
+    }
+
+    [Fact]
+    public Task D_TheConfirmationReadAppliesTheReconcile_WhileThePurgeViewIsShown_ItClosesThatView_AndShowsTheRefusal()
+    {
+        var store = new GatedWorkspaceStore(new SqliteWorkspaceStore(_w.Connections));
+        return InContext(async () =>
+        {
+            try
+            {
+                var (area, view, _, confirm, afterB) = await RefusedPurgeWaitingForConfirmation(store);
+
+                confirm.Release(); // the user is still on Project P
+                await area.CurrentReconciliation;
+                await area.CurrentConfirmation;
+
+                Assert.Equal(2, store.Calls("nodeState")); // the reconcile's read + one confirmation
+                Assert.True(view.IsDeactivated); // the confirmation closed the purge view ...
+                Assert.Null(area.SelectedContent);
+                Assert.DoesNotContain(area.Roots.SelectMany(n => n.Children.Prepend(n)), n => !n.IsPlaceholder && n.Id == _w.P); // ... and removed P
+                Assert.Equal(Refused, area.BannerMessage); // the whole purge result, not "This item's folder is in the Trash."
+                AssertNothingDeletedSince(afterB);
+            }
+            finally
+            {
+                store.ReleaseAll();
+            }
+        });
+    }
+
+    [Fact]
+    public Task D_TheConfirmationReadAppliesTheReconcile_AfterTheUserMovedOn_TheNewerBannerUndoAndSelectionStay()
+    {
+        var store = new GatedWorkspaceStore(new SqliteWorkspaceStore(_w.Connections));
+        return InContext(async () =>
+        {
+            try
+            {
+                var (area, view, _, confirm, afterB) = await RefusedPurgeWaitingForConfirmation(store);
+
+                // While the confirmation read is held: Project Q is archived (a banner with Undo), then Project R is selected.
+                area.SelectedNode = area.Roots.Single(n => !n.IsPlaceholder && n.Name == "Project Q");
+                await area.CurrentDetailsLoad;
+                Assert.True(view.IsDeactivated);
+                await area.ArchiveProjectCommand.ExecuteAsync();
+                Assert.True(area.IsUndoAvailable);
+                var newer = area.BannerMessage;
+                Assert.Equal("Archived “Project Q”.", newer);
+                var wg = area.Roots.Single(n => !n.IsPlaceholder && n.Name == "WG");
+                wg.IsExpanded = true;
+                Assert.True(await area.EnsureChildrenLoadedAsync(wg));
+                var r = wg.Children.Single(n => !n.IsPlaceholder && n.Name == "Project R");
+                area.SelectedNode = r;
+                await area.CurrentDetailsLoad;
+                var rView = area.SelectedContent!;
+                _views.Add(rView);
+
+                confirm.Release();
+                await area.CurrentReconciliation;
+                await area.CurrentConfirmation;
+
+                Assert.Equal(2, store.Calls("nodeState"));
+                var wf = area.Roots.Single(n => !n.IsPlaceholder && n.Name == "WF");
+                Assert.DoesNotContain(wf.Children, n => !n.IsPlaceholder && n.Id == _w.P); // the tree is still reconciled: P's stale row leaves
+                Assert.Contains(wg.Children, n => ReferenceEquals(n, r)); // nothing outside P's chain is touched
+                Assert.Same(r, area.SelectedNode); // the selection stays
+                Assert.Same(rView, area.SelectedContent);
+                Assert.False(rView.IsDeactivated);
+                Assert.Equal(newer, area.BannerMessage); // neither the purge result nor the generic Trash banner
+                Assert.True(area.IsUndoAvailable); // the newer banner's Undo stays
+                AssertNothingDeletedSince(afterB);
             }
             finally
             {
